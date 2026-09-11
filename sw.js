@@ -5,7 +5,7 @@
    los teléfonos seguirán abriendo la copia guardada de la versión anterior.
 --------------------------------------------------------------------------- */
 
-const VERSION = 'controlgastos-v32';
+const VERSION = 'controlgastos-v33';
 
 const FILES = [
   './',
@@ -26,10 +26,19 @@ const FILES = [
   './icons/icon-maskable-512.png'
 ];
 
+/* `cache: 'reload'` obliga a ir a la red de verdad, saltándose lo que el
+   navegador tenga guardado por su cuenta.
+
+   Sin esto la versión nueva se instalaba VACÍA DE CONTENIDO NUEVO: GitHub Pages
+   manda los archivos con «guárdalos 10 minutos», así que un `addAll` normal los
+   pedía y el navegador los servía de su propia caché —los VIEJOS— sin llegar a
+   salir a internet. La caja nueva quedaba con la etiqueta nueva y el código de
+   antes: Ajustes decía la versión nueva y la app seguía comportándose igual, que
+   es lo peor de los dos mundos porque parece que el cambio no se subió. */
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
-      .then((cache) => cache.addAll(FILES))
+      .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

@@ -151,18 +151,87 @@
   function api(camino) {
     return fetch(API + camino, { headers: { Authorization: 'Bearer ' + token } })
       .then((r) => {
+        if (r.ok) return r.json();
         if (r.status === 401) {
           token = null;
           throw new Error('El permiso de Google ha caducado. Pulsa «Revisar el correo ahora» ' +
             'y acepta la ventana de Google.');
         }
-        if (r.status === 403) {
-          throw new Error('Google ha rechazado la petición. Comprueba que la API de Gmail está activada en el proyecto ' +
-            'y que tu cuenta está en la lista de usuarios de prueba.');
-        }
-        if (!r.ok) throw new Error('Gmail ha respondido con un error ' + r.status + '.');
-        return r.json();
+        /* La razón de verdad viene en el CUERPO de la respuesta, no en el
+           número. Un 403 a secas puede ser media docena de cosas que no se
+           arreglan igual —una casilla sin marcar, una API apagada, o Google
+           pidiendo que se espere—, así que hay que leerlo antes de decir nada.
+           Si el cuerpo no se puede leer se sigue igualmente, con la razón vacía:
+           quedarse sin mensaje por no poder leer el mensaje sería peor. */
+        return r.json().catch(() => null).then((cuerpo) => {
+          throw new Error(explicarFallo(r.status, razonDe(cuerpo)));
+        });
       });
+  }
+
+  /* Google pone la razón en dos sitios distintos según la API y la época:
+     `error.details[].reason` es el de ahora y `error.errors[].reason` el de
+     siempre. Se miran los dos y vale el primero que aparezca. */
+  function razonDe(cuerpo) {
+    const e = cuerpo && cuerpo.error;
+    if (!e) return '';
+    const nuevas = (e.details || []).map((d) => d && d.reason).filter(Boolean);
+    const viejas = (e.errors || []).map((d) => d && d.reason).filter(Boolean);
+    return String(nuevas.concat(viejas)[0] || e.status || '');
+  }
+
+  /* Cada razón lleva a un sitio distinto, y ese es el motivo de todo esto: antes
+     las seis decían «comprueba la API de Gmail y los usuarios de prueba», que en
+     la mayoría de los casos manda a Google Cloud a mirar algo que está bien. */
+  const FALLOS = {
+    // La ventana de Google trae una casilla por permiso y hay que marcarla.
+    // Darle a «Continuar» sin marcarla deja entrar, pero no leer.
+    ACCESS_TOKEN_SCOPE_INSUFFICIENT:
+      'Diste permiso para entrar, pero no para leer el correo: en la ventana de Google hay ' +
+      'una casilla que se quedó sin marcar. Pulsa «Revisar el correo ahora» y, en la ventana ' +
+      'de Google, marca la casilla de leer el correo antes de continuar.',
+    insufficientPermissions: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+
+    SERVICE_DISABLED:
+      'La API de Gmail está apagada en tu proyecto de Google Cloud. Se enciende una sola vez, ' +
+      'en Google Cloud → APIs y servicios → Biblioteca → Gmail API → Habilitar.',
+    accessNotConfigured: 'SERVICE_DISABLED',
+
+    // Pasajero de verdad: no hay nada que tocar, solo esperar.
+    RATE_LIMIT_EXCEEDED:
+      'Google ha pedido esperar: se han hecho demasiadas peticiones seguidas. No hay nada roto ' +
+      'y se arregla solo. Espera unos minutos y vuelve a pulsar «Revisar el correo ahora».',
+    rateLimitExceeded: 'RATE_LIMIT_EXCEEDED',
+    userRateLimitExceeded: 'RATE_LIMIT_EXCEEDED',
+
+    dailyLimitExceeded:
+      'Se ha agotado la cuota de Gmail de hoy. Se restablece mañana por su cuenta; no hay nada ' +
+      'que arreglar.'
+  };
+
+  function explicarFallo(estado, razon) {
+    let texto = FALLOS[razon];
+    if (typeof texto === 'string' && FALLOS[texto]) texto = FALLOS[texto];  // los alias
+    if (texto) return texto;
+
+    const codigo = razon ? ' (' + razon + ')' : '';
+    if (estado === 429) return FALLOS.RATE_LIMIT_EXCEEDED;
+    if (estado >= 500) {
+      return 'Gmail está teniendo problemas ahora mismo (error ' + estado +
+        (razon ? ', ' + razon : '') + '). No es cosa de la app ni de tu cuenta. ' +
+        'Prueba dentro de un rato.';
+    }
+    /* Un 403 que no sabemos nombrar se parece mucho más a algo pasajero que a
+       una configuración rota: la configuración no se estropea sola de un día
+       para otro, y de hecho la primera vez que pasó se arregló sin tocar nada.
+       Así que primero «espera y reintenta», y lo de Google Cloud detrás. */
+    if (estado === 403) {
+      return 'Google ha rechazado la petición' + codigo + '. Suele ser pasajero: espera unos ' +
+        'minutos y vuelve a pulsar «Revisar el correo ahora». Si sigue igual mañana, comprueba ' +
+        'en Google Cloud que la API de Gmail está activada y que tu cuenta está en la lista de ' +
+        'usuarios de prueba.';
+    }
+    return 'Gmail ha respondido con un error ' + estado + codigo + '.';
   }
 
   /* Gmail devuelve el texto en base64 con dos letras cambiadas (- y _ en vez
@@ -574,13 +643,25 @@
           ' días. Solo se leen los correos de los bancos de la lista, y solo para leerlos.'
       }),
 
-      // Si la revisión automática falló, aquí es donde se entera uno: no
-      // interrumpe, pero tampoco se queda callada para siempre.
-      g.ultimoFallo && !revisando ? el('p.revision-estado.is-error', {
-        text: 'La última revisión automática no salió: ' + g.ultimoFallo +
-          ' Prueba con el botón de arriba.'
-      }) : null
+      /* Si la revisión automática falló, aquí es donde se entera uno: no
+         interrumpe, pero tampoco se queda callada para siempre.
+
+         Salvo que el aviso de arriba ya esté diciendo lo mismo, que es lo normal
+         mientras la causa siga ahí: las dos revisiones chocan con ella y guardan
+         el mismo texto. Repetido entero y en rojo parecen DOS problemas, y con
+         los mensajes largos llena media pantalla. */
+      g.ultimoFallo && !revisando && !yaEstaDicho(g.ultimoFallo)
+        ? el('p.revision-estado.is-error', {
+          text: 'La última revisión automática no salió: ' + g.ultimoFallo +
+            ' Prueba con el botón de arriba.'
+        }) : null
     ]);
+  }
+
+  /* ¿El aviso de arriba ya está contando este mismo fallo? */
+  function yaEstaDicho(fallo) {
+    return !!ultimoResumen && ultimoResumen.error &&
+      String(ultimoResumen.texto).indexOf(fallo) >= 0;
   }
 
   /* Cuánto va a mirar la próxima revisión. Se dice en la bandeja porque si no
