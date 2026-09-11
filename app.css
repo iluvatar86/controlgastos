@@ -671,6 +671,17 @@ input[type="file"] { padding: 9px; font-size: .8125rem; }
 
 .pace.is-over { color: var(--danger); background: rgba(248, 113, 113, .1); }
 
+/* Lo que queda de hoy y lo que toca los días siguientes, uno al lado del otro:
+   son dos números distintos y leerlos en una frase seguida los confundía. */
+.pace-hoy { display: flex; flex-direction: column; gap: 9px; }
+.pace-dias { margin: 0; font-weight: 650; }
+.pace-par { display: grid; grid-template-columns: 1fr 1px 1fr; gap: 10px; align-items: stretch; }
+.pace-linea { background: var(--line); }
+.pace-dato { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pace-v { font-size: 1.0625rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pace-v.is-over { color: var(--danger); }
+.pace-l { font-size: .75rem; color: var(--muted); line-height: 1.25; }
+
 /* ---------- gráficos ------------------------------------------------------ */
 
 .chart { width: 100%; height: auto; display: block; overflow: visible; }

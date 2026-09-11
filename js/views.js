@@ -1043,10 +1043,43 @@
     if (r.diasRestantes === 0) {
       return el('p.pace', { text: 'El periodo ya ha terminado.' });
     }
-    return el('p.pace', {
-      text: 'Quedan ' + r.diasRestantes + (r.diasRestantes === 1 ? ' día' : ' días') +
-        (r.porDia ? ': puedes gastar ' + D.dinero(r.porDia, pre.moneda) + ' al día.' : '.')
-    });
+
+    const dias = r.diasRestantes + (r.diasRestantes === 1 ? ' día' : ' días');
+
+    /* Sin días por detrás de hoy —el último del periodo, o uno que se mira sin
+       estar dentro— no hay nada que separar: la frase de siempre. */
+    if (r.porDiaResto === null) {
+      if (r.diasRestantes === 1) {
+        return el('p.pace', {
+          text: 'Es el último día del periodo' +
+            (r.porDia ? ': te quedan ' + D.dinero(r.porDia, pre.moneda) + '.' : '.')
+        });
+      }
+      return el('p.pace', {
+        text: 'Quedan ' + dias +
+          (r.porDia ? ': puedes gastar ' + D.dinero(r.porDia, pre.moneda) + ' al día.' : '.')
+      });
+    }
+
+    const siguientes = r.diasRestantes - 1;
+    const pasado = r.quedaHoy < 0;
+    return el('div.pace.pace-hoy', [
+      el('p.pace-dias', { text: 'Quedan ' + dias }),
+      el('div.pace-par', [
+        datoDeRitmo(D.dinero(Math.abs(r.quedaHoy), pre.moneda),
+          pasado ? 'gastado de más hoy' : 'te queda hoy', pasado),
+        el('span.pace-linea'),
+        datoDeRitmo(D.dinero(r.porDiaResto, pre.moneda),
+          siguientes === 1 ? 'para mañana' : 'al día los ' + siguientes + ' siguientes')
+      ])
+    ]);
+  }
+
+  function datoDeRitmo(valor, etiqueta, mal) {
+    return el('div.pace-dato', [
+      el('span.pace-v', { class: 'pace-v' + (mal ? ' is-over' : ''), text: valor }),
+      el('span.pace-l', { text: etiqueta })
+    ]);
   }
 
   function navegadorDeCiclo(pre, ciclo, id) {
@@ -1312,7 +1345,8 @@
 
     if (r.diasRestantes !== null && r.diasRestantes > 0 && r.porDia) {
       lineas.push('Quedan ' + r.diasRestantes + (r.diasRestantes === 1 ? ' día' : ' días') +
-        ': ' + D.dinero(r.porDia, pre.moneda) + ' al día');
+        ': ' + D.dinero(r.porDiaResto || r.porDia, pre.moneda) + ' al día' +
+        (r.porDiaResto !== null ? ' (hoy, ' + D.dinero(r.quedaHoy, pre.moneda) + ')' : ''));
     }
 
     const topes = Store.limitesDe(pre, ciclo);

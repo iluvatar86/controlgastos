@@ -950,13 +950,40 @@
     let diasTotales = null;
     let diasRestantes = null;
     let porDia = null;
+    let gastadoHoy = 0;
+    let quedaHoy = null;
+    let porDiaResto = null;
 
     if (c && c.inicio && c.fin) {
       diasTotales = D.diasEntre(c.inicio, c.fin);
       if (hoy > c.fin) diasRestantes = 0;
       else if (hoy < c.inicio) diasRestantes = diasTotales;
       else diasRestantes = D.diasEntre(hoy, c.fin);
-      if (diasRestantes > 0 && disponible > 0) porDia = D.redondear(disponible / diasRestantes, pre.moneda);
+      if (diasRestantes > 0 && disponible > 0) {
+        porDia = D.redondear(disponible / diasRestantes, pre.moneda);
+        if (hoy >= c.inicio && hoy <= c.fin) {
+          /* La cuota de HOY se aparta antes de repartir el resto. Sin esto, cada
+             compra de la mañana bajaba el «al día» de todos los días que faltan,
+             cuando lo que ha pasado es que hoy queda menos y los demás días
+             siguen igual.
+
+             `cuota` es lo que le tocaba a hoy antes de gastar nada —por eso se
+             le suma de vuelta lo de hoy—, y a los días siguientes solo se les
+             reparte lo que quede después de reservar lo que a hoy le sobra.
+             Mientras el gasto de hoy no pase de su cuota, `porDiaResto` sale
+             clavado a la cuota y NO se mueve; en cuanto se pasa, baja: ese
+             dinero de más sí sale de los días que vienen. */
+          gastadoHoy = D.redondear(lista
+            .filter((g) => g.fecha === hoy)
+            .reduce((suma, g) => suma + montoAsignadoEn(g, pre.id, pre.moneda), 0), pre.moneda);
+          const cuota = (disponible + gastadoHoy) / diasRestantes;
+          quedaHoy = D.redondear(cuota - gastadoHoy, pre.moneda);
+          if (diasRestantes > 1) {
+            porDiaResto = D.redondear(
+              (disponible - Math.max(quedaHoy, 0)) / (diasRestantes - 1), pre.moneda);
+          }
+        }
+      }
     }
 
     return {
@@ -984,7 +1011,13 @@
       excedido: comprometido > asignado,
       diasTotales,
       diasRestantes,
-      porDia
+      // Lo de hoy, aparte. `quedaHoy` y `porDiaResto` valen `null` cuando hoy no
+      // cae dentro del periodo (uno viejo, o uno que aún no ha empezado) y
+      // `porDiaResto` también el último día, que ya no tiene días detrás.
+      gastadoHoy,
+      quedaHoy,
+      porDia,
+      porDiaResto
     };
   }
 

@@ -175,9 +175,15 @@
         Views.helpers.barraDeResumen(r),
         el('div.pre-foot', [
           el('span', {
-            text: r.diasRestantes !== null && r.diasRestantes > 0 && r.porDia
-              ? D.dinero(r.porDia, pre.moneda) + ' al día durante ' + r.diasRestantes + ' días'
-              : Views.helpers.pieDeTarjeta(r, pre)
+            // Los mismos dos números que dentro del presupuesto: si la tarjeta
+            // dijera el promedio de siempre y al entrar apareciera otro, no se
+            // entendería cuál de los dos es el bueno.
+            text: r.porDiaResto
+              ? (r.quedaHoy < 0 ? 'Hoy ya sin margen' : 'Hoy ' + D.dinero(r.quedaHoy, pre.moneda)) +
+                ' · ' + D.dinero(r.porDiaResto, pre.moneda) + ' al día'
+              : (r.diasRestantes !== null && r.diasRestantes > 0 && r.porDia
+                ? D.dinero(r.porDia, pre.moneda) + ' al día durante ' + r.diasRestantes + ' días'
+                : Views.helpers.pieDeTarjeta(r, pre))
           }),
           el('span', { text: r.consumido + ' %' })
         ]),
