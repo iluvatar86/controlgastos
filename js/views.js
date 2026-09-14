@@ -1283,11 +1283,17 @@
         el('span.gasto-emoji', { style: { background: cat.color + '22' }, text: cat.emoji }),
         el('div.gasto-main', [
           el('span.gasto-name', { text: g.comercio || cat.nombre }),
-          // La hora delante cuando se sabe: es lo que explica el orden dentro
-          // del día, y sin verla parece que la lista está revuelta.
+          /* Esta línea se corta a la derecha con puntos suspensivos, así que el
+             orden decide qué se llega a leer y qué no.
+
+             La hora delante cuando se sabe: es lo que explica el orden dentro
+             del día, y sin verla parece que la lista está revuelta. Luego la
+             NOTA, que es lo único que no está en ninguna otra parte de la fila;
+             y detrás la categoría, que ya se ve en el emoji de la izquierda y
+             por tanto es la que menos pierde si se queda fuera. */
           el('span.gasto-meta', {
-            text: (g.hora ? g.hora + ' · ' : '') + cat.nombre +
-              (g.nota ? ' · ' + g.nota : '') + (g.origen === 'gmail' ? ' · del correo' : '')
+            text: (g.hora ? g.hora + ' · ' : '') + (g.nota ? g.nota + ' · ' : '') +
+              cat.nombre + (g.origen === 'gmail' ? ' · del correo' : '')
           }),
           compartido ? el('span.chip-compartido', { text: 'En ' + Store.asignaciones(g).length + ' presupuestos' }) : null
         ]),
