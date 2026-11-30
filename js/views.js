@@ -1203,7 +1203,19 @@
     });
 
     const buscador = el('div.buscador', [campo, borrar]);
-    buscador.hidden = !op.hayGastos;
+
+    // Buscar lo que dice algo, o enseñarlo todo menos eso. Ver `filtrarPorTexto`.
+    let modo = 'buscar';
+    const selector = selectorDeModo(campo, buscador, (m) => {
+      modo = m;
+      // Con algo escrito, cambiar de modo es una búsqueda nueva sobre el
+      // periodo entero, igual que escribir: suelta el día.
+      if (fecha && campo.value.trim()) op.alQuitarFiltro(); else pintar();
+    });
+    selector.marcar(modo);
+
+    const filtroTexto = el('div.filtro-texto', [selector, buscador]);
+    filtroTexto.hidden = !op.hayGastos;
 
     const chapa = el('p.filtro-dia');
     const suma = el('p.filtro-busca');
@@ -1211,7 +1223,7 @@
 
     function pintar() {
       const escrito = campo.value.trim();
-      const vistos = escrito ? lista.filter((g) => coincide(g, escrito)) : lista;
+      const vistos = filtrarPorTexto(lista, escrito, modo);
 
       // El número cuenta lo que se está enseñando, no lo que hay en el periodo:
       // si dice 12 y debajo hay 2 filas, el que manda es el número.
@@ -1227,7 +1239,11 @@
       suma.hidden = !(escrito && vistos.length);
       if (!suma.hidden) {
         const total = vistos.reduce((s, g) => s + Store.montoAsignadoEn(g, pre.id, pre.moneda), 0);
-        suma.textContent = 'Suman ' + D.dinero(total, pre.moneda);
+        // Excluyendo, la chapa dice qué falta: si no, el total parece el del
+        // periodo entero y no cuadra con nada.
+        suma.textContent = modo === 'excluir'
+          ? 'Sin ' + palabrasConO(escrito) + ': ' + D.dinero(total, pre.moneda)
+          : 'Suman ' + D.dinero(total, pre.moneda);
       }
 
       borrar.hidden = !escrito;
@@ -1239,6 +1255,9 @@
     }
 
     function nadaQueEnsenar(escrito, dia) {
+      if (escrito && modo === 'excluir') {
+        return 'Todos los gastos del periodo dicen ' + palabrasConO(escrito) + '.';
+      }
       if (escrito) return 'Ningún gasto dice «' + escrito + '».';
       if (dia) return 'Ese día no hay gastos apuntados.';
       return 'Todavía no hay ningún gasto apuntado en este periodo.';
@@ -1246,7 +1265,7 @@
 
     const card = el('section.card', [
       el('div.card-head', [titulo, salida]),
-      buscador, chapa, suma, cajaLista
+      filtroTexto, chapa, suma, cajaLista
     ]);
 
     card.mostrar = function (nueva, dia) {
@@ -1264,8 +1283,76 @@
      nota y el nombre de la categoría. Varias palabras tienen que salir todas,
      pero en cualquier orden, para que «amaz prime» encuentre «Amazon Prime». */
   function coincide(g, escrito) {
-    const heno = sinTildes([g.comercio, g.nota, Store.categoria(g.categoria).nombre].join(' '));
-    return sinTildes(escrito).split(/\s+/).every((palabra) => heno.indexOf(palabra) >= 0);
+    const heno = textoDeGasto(g);
+    return palabrasDe(escrito).every((palabra) => heno.indexOf(palabra) >= 0);
+  }
+
+  function textoDeGasto(g) {
+    return sinTildes([g.comercio, g.nota, Store.categoria(g.categoria).nombre].join(' '));
+  }
+
+  function palabrasDe(escrito) {
+    return sinTildes(escrito).split(/\s+/).filter(Boolean);
+  }
+
+  /* ---------- buscar o excluir ---------------------------------------------
+
+     Los dos buscadores —el de la ficha y el general— tienen dos modos: enseñar
+     lo que dice algo, o enseñarlo todo MENOS lo que dice algo («todo excepto
+     amazon»). Vive aquí, una sola vez, para que los dos se comporten igual.
+
+     Con varias palabras los dos modos no se leen igual, y es a propósito:
+
+     - Buscando, tienen que salir TODAS: «amaz prime» es una compra concreta.
+     - Excluyendo, basta con UNA: quien escribe «amazon uber» quiere quitar las
+       dos cosas. Si hicieran falta las dos palabras en el mismo gasto, no se
+       quitaría casi nada y parecería roto. Por eso el texto de debajo las une
+       con «o»: «sin lo que diga «amazon» o «uber»». */
+  function filtrarPorTexto(lista, escrito, modo) {
+    if (!escrito) return lista;
+    if (modo !== 'excluir') return lista.filter((g) => coincide(g, escrito));
+    const palabras = palabrasDe(escrito);
+    return lista.filter((g) => {
+      const heno = textoDeGasto(g);
+      return !palabras.some((palabra) => heno.indexOf(palabra) >= 0);
+    });
+  }
+
+  /* «amazon» · «amazon» o «uber» · «amazon», «uber» o «didi». Con las
+     palabras tal cual se escribieron, con sus tildes. */
+  function palabrasConO(escrito) {
+    const p = escrito.trim().split(/\s+/).filter(Boolean).map((x) => '«' + x + '»');
+    return p.length > 1 ? p.slice(0, -1).join(', ') + ' o ' + p[p.length - 1] : (p[0] || '');
+  }
+
+  /* Los dos botones «Buscar | Excluir». Se marcan a mano (`marcar`) en vez de
+     redibujar: cambiar de modo no puede borrar lo escrito ni cerrar el
+     teclado. El campo cambia de aviso y, excluyendo, se pinta en ámbar, para
+     que no se olvide que hay cosas escondidas: una lista con huecos que nadie
+     recuerda haber pedido se lee como gastos perdidos. */
+  function selectorDeModo(campo, buscador, alCambiar) {
+    const MODOS = [
+      { valor: 'buscar', texto: 'Buscar', aviso: 'Buscar comercio, nota o categoría' },
+      { valor: 'excluir', texto: 'Excluir', aviso: 'Ocultar comercio, nota o categoría' }
+    ];
+    const botones = MODOS.map((m) => el('button.seg-btn', {
+      type: 'button', text: m.texto, 'aria-pressed': 'false',
+      onclick: () => { marcar(m.valor); alCambiar(m.valor); }
+    }));
+
+    function marcar(modo) {
+      MODOS.forEach((m, i) => {
+        const activo = m.valor === modo;
+        botones[i].classList.toggle('is-active', activo);
+        botones[i].setAttribute('aria-pressed', activo ? 'true' : 'false');
+        if (activo) campo.placeholder = m.aviso;
+      });
+      buscador.classList.toggle('is-excluir', modo === 'excluir');
+    }
+
+    const caja = el('div.seg.seg-modo', botones);
+    caja.marcar = marcar;
+    return caja;
   }
 
   /* En la lista de un presupuesto manda el importe que le quita A ESE
@@ -2886,7 +2973,7 @@
       header, volver, campo, vacio, segmentado, barra, barraDeResumen, barraDeEstado,
       pieDeTarjeta, dato,
       chipCategoria, chapaDeTopes, listaDeGastos, filaDeGasto,
-      coincide, etiquetaDeDia
+      coincide, etiquetaDeDia, filtrarPorTexto, palabrasConO, selectorDeModo
     }
   };
 

@@ -1390,3 +1390,19 @@ textarea { resize: vertical; font-size: .8125rem; line-height: 1.5; min-height: 
   font-variant-numeric: tabular-nums;
 }
 .busqueda-total[hidden] { display: none; }
+
+/* ---------- buscar o excluir ---------------------------------------------- */
+
+/* Los dos botones «Buscar | Excluir», encima del campo. Más bajos que el
+   resto de segmentados: son un interruptor del campo de debajo, no una
+   pregunta de la pantalla, y no deben pesar más que él. */
+.seg-modo { grid-template-columns: repeat(2, 1fr); padding: 3px; }
+.seg-modo .seg-btn { min-height: 32px; padding: 4px 8px; }
+
+.filtro-texto { display: flex; flex-direction: column; gap: 8px; }
+.filtro-texto[hidden] { display: none; }
+
+/* Excluyendo, el campo va en ámbar: hay gastos escondidos a propósito, y eso
+   tiene que verse sin leer nada, o una lista con huecos parece gastos perdidos. */
+.buscador.is-excluir .busca-campo { border-color: var(--warn); }
+.buscador.is-excluir .busca-campo:focus { outline-color: var(--warn); }

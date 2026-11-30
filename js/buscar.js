@@ -28,7 +28,7 @@
   /* Lo escrito y el rango sobreviven mientras la app esté abierta: se abre un
      gasto para corregirlo, se vuelve, y la búsqueda sigue ahí. No se guarda en
      el teléfono; al cerrar la app se empieza de cero, que es lo esperable. */
-  const estado = { texto: '', dias: 30 };
+  const estado = { texto: '', dias: 30, modo: 'buscar' };
 
   function monedaBase() { return Store.ajustes().monedaPorDefecto || 'CRC'; }
 
@@ -75,6 +75,13 @@
       onclick: () => { estado.dias = n; pintar(); }
     }));
 
+    const buscador = el('div.buscador', [campo, borrar]);
+
+    // Buscar lo que dice algo, o enseñarlo todo menos eso. La regla vive en
+    // `Views.helpers.filtrarPorTexto`, la misma que usa la ficha.
+    const selector = h.selectorDeModo(campo, buscador, (m) => { estado.modo = m; pintar(); });
+    selector.marcar(estado.modo);
+
     const resumen = el('p.busqueda-total');
     const nota = el('p.hint');
     const cajaLista = el('div');
@@ -84,7 +91,8 @@
 
       const escrito = estado.texto.trim();
       const rango = gastosDelRango(estado.dias);
-      const vistos = escrito ? rango.lista.filter((g) => h.coincide(g, escrito)) : rango.lista;
+      const vistos = h.filtrarPorTexto(rango.lista, escrito, estado.modo);
+      const excluyendo = !!escrito && estado.modo === 'excluir';
 
       borrar.hidden = !escrito;
 
@@ -98,18 +106,36 @@
          decir cómo: si no, la suma de lo que se ve en la lista no cuadra con
          el número de arriba y parece un fallo. */
       const otraMoneda = vistos.some((g) => g.moneda !== base);
-      nota.textContent = 'Del ' + D.fechaMedia(rango.desde) + ' a hoy' +
+
+      /* Excluyendo, se dice cuánto se ha quitado y cuánto era. Es la mitad de
+         la respuesta —«todo menos Amazon» casi siempre va con «¿y Amazon
+         cuánto era?»— y además deja claro que el total no es el del rango
+         entero. */
+      let quitado = '';
+      if (excluyendo) {
+        const fuera = rango.lista.length - vistos.length;
+        const totalFuera = D.redondear(rango.lista.reduce((s, g) => s + Store.montoEnMonedaDe(g, base), 0), base) - total;
+        quitado = fuera
+          ? 'Sin ' + (fuera === 1 ? 'el gasto que dice ' : 'los ' + fuera + ' que dicen ') +
+            h.palabrasConO(escrito) + ' (' + D.dinero(D.redondear(totalFuera, base), base) + '). '
+          : 'Ningún gasto dice ' + h.palabrasConO(escrito) + ': no se ha quitado nada. ';
+      }
+
+      nota.textContent = quitado + 'Del ' + D.fechaMedia(rango.desde) + ' a hoy' +
         (otraMoneda ? '. Lo que no está en ' + (base === 'USD' ? 'dólares' : 'colones') +
           ' se pasa con el tipo de cambio de cada compra.' : '.');
+
+      let nada = 'No hay gastos apuntados en los últimos ' + estado.dias + ' días.';
+      if (escrito && rango.lista.length) {
+        nada = excluyendo
+          ? 'Todos los gastos de los últimos ' + estado.dias + ' días dicen ' + h.palabrasConO(escrito) + '.'
+          : 'Ningún gasto de los últimos ' + estado.dias + ' días dice «' + escrito + '».';
+      }
 
       D.clear(cajaLista);
       cajaLista.appendChild(vistos.length
         ? lista(vistos, base, !!escrito)
-        : el('p.muted', {
-          text: escrito
-            ? 'Ningún gasto de los últimos ' + estado.dias + ' días dice «' + escrito + '».'
-            : 'No hay gastos apuntados en los últimos ' + estado.dias + ' días.'
-        }));
+        : el('p.muted', { text: nada }));
     }
 
     const vista = el('div', [
@@ -117,7 +143,8 @@
       h.header('Buscar gastos', 'En todos tus presupuestos, también los cerrados'),
 
       el('section.card', [
-        el('div.buscador', [campo, borrar]),
+        selector,
+        buscador,
         el('div.seg', botones),
         resumen,
         nota
