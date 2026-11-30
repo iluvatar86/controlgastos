@@ -5,7 +5,7 @@
    los teléfonos seguirán abriendo la copia guardada de la versión anterior.
 --------------------------------------------------------------------------- */
 
-const VERSION = 'controlgastos-v34';
+const VERSION = 'controlgastos-v35';
 
 const FILES = [
   './',
@@ -19,6 +19,7 @@ const FILES = [
   './js/charts.js',
   './js/views.js',
   './js/dashboard.js',
+  './js/buscar.js',
   './js/gmail.js',
   './js/app.js',
   './icons/icon-192.png',

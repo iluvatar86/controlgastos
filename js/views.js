@@ -1961,6 +1961,12 @@
     const elegidos = b.presupuestos.map((pid) => Store.presupuesto(pid)).filter(Boolean);
     const pre = elegidos[0] || lista[0];
     const destino = pre.id;
+    /* Adónde se vuelve al guardar, cancelar o borrar. Lo normal es la ficha
+       del presupuesto; si el gasto se abrió desde la búsqueda, a la búsqueda,
+       que es donde se estaba mirando. */
+    const desdeBusqueda = editando && opciones.vuelta === 'buscar';
+    const salida = desdeBusqueda ? '#/buscar'
+      : (editando ? '#/presupuesto/' + destino : '#/resumen');
     const refrescar = () => App.render();
 
     const inMonto = el('input.in-amount', {
@@ -2093,7 +2099,7 @@
     }
 
     const vista = el('div', [
-      volver(editando ? '#/presupuesto/' + destino : '#/resumen'),
+      volver(salida, desdeBusqueda ? 'Búsqueda' : null),
       header(editando ? 'Editar gasto' : 'Apuntar un gasto'),
 
       el('section.card', [
@@ -2232,11 +2238,11 @@
       el('div.sticky-save', [
         el('div.form-actions', [
           el('a.btn', {
-            href: editando ? '#/presupuesto/' + destino : '#/resumen', text: 'Cancelar'
+            href: salida, text: 'Cancelar'
           }),
           el('button.btn.btn-primary', {
             type: 'button', text: 'Guardar',
-            onclick: () => guardarGasto(id)
+            onclick: () => guardarGasto(id, desdeBusqueda ? salida : null)
           })
         ])
       ]),
@@ -2247,7 +2253,7 @@
           if (!confirm('¿Borrar este gasto?')) return;
           Store.deleteGasto(id);
           borradorGasto = null;
-          location.hash = '#/presupuesto/' + destino;
+          location.hash = salida;
         }
       }) : null
     ]);
@@ -2343,7 +2349,7 @@
     })));
   }
 
-  function guardarGasto(id) {
+  function guardarGasto(id, vuelta) {
     const b = borradorGasto;
     const monto = D.leerImporte(b.monto);
     if (monto === null || monto <= 0) { alert('Escribe cuánto costó.'); return; }
@@ -2397,7 +2403,7 @@
     if (!id && b.origenCorreo) Store.cerrarNoReconocido(b.origenCorreo);
 
     borradorGasto = null;
-    location.hash = '#/presupuesto/' + destino;
+    location.hash = vuelta || ('#/presupuesto/' + destino);
   }
 
   /* ---------- categorías ---------------------------------------------------- */
@@ -2879,7 +2885,8 @@
     helpers: {
       header, volver, campo, vacio, segmentado, barra, barraDeResumen, barraDeEstado,
       pieDeTarjeta, dato,
-      chipCategoria, chapaDeTopes, listaDeGastos, filaDeGasto
+      chipCategoria, chapaDeTopes, listaDeGastos, filaDeGasto,
+      coincide, etiquetaDeDia
     }
   };
 

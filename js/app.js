@@ -80,10 +80,14 @@
           view = Views.formGasto({ presupuestoId: route.args[0] || null });
           break;
         case 'gasto':
-          view = Views.formGasto({ id: route.args[0] });
+          // `#/gasto/<id>/buscar`: se abrió desde la búsqueda y se vuelve a ella.
+          view = Views.formGasto({ id: route.args[0], vuelta: route.args[1] || null });
           break;
         case 'categorias':
           view = Views.categoriasView();
+          break;
+        case 'buscar':
+          view = Buscar.view();
           break;
         case 'bandeja':
           view = Gmail.bandeja();

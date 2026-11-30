@@ -1377,3 +1377,16 @@ textarea { resize: vertical; font-size: .8125rem; line-height: 1.5; min-height: 
   * { animation: none !important; transition: none !important; }
   .btn:active { transform: none; }
 }
+
+/* ---------- buscar en los últimos 30/60/90 días ---------------------------- */
+
+/* El número que se viene a buscar: cuántos y cuánto. Grande, porque es la
+   respuesta; lo de debajo (desde cuándo, y cómo se pasaron los dólares) es la
+   letra pequeña. */
+.busqueda-total {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.busqueda-total[hidden] { display: none; }

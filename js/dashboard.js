@@ -61,7 +61,8 @@
     const semanaTotal = sumaEntre(D.sumarDias(hoy, -6), hoy);
 
     return el('div', [
-      Views.helpers.header('Resumen', D.fechaLarga(hoy)),
+      Views.helpers.header('Resumen', D.fechaLarga(hoy),
+        el('a.btn.btn-small', { href: '#/buscar', text: '🔍 Buscar' })),
 
       avisoDeBandeja(),
       avisoDeCorreoParado(),
