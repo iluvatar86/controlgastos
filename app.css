@@ -1406,3 +1406,11 @@ textarea { resize: vertical; font-size: .8125rem; line-height: 1.5; min-height: 
    tiene que verse sin leer nada, o una lista con huecos parece gastos perdidos. */
 .buscador.is-excluir .busca-campo { border-color: var(--warn); }
 .buscador.is-excluir .busca-campo:focus { outline-color: var(--warn); }
+
+/* ---------- buscar: elegir el presupuesto ---------------------------------- */
+
+/* Con un presupuesto elegido, el menú se marca en verde: la lista ya no es de
+   todos, y eso tiene que verse sin leer el menú. Con «Todos» va como cualquier
+   otro campo. */
+.busca-pre { font-size: .9375rem; }
+.busca-pre.is-elegido { border-color: var(--accent); }
