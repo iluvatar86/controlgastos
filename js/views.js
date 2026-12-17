@@ -2056,8 +2056,21 @@
     const VUELTAS = { buscar: 'Búsqueda', tarjeta: 'Tarjeta' };
     const tipoVuelta = editando && opciones.vuelta ? String(opciones.vuelta).split('/')[0] : '';
     const desdeOtra = VUELTAS[tipoVuelta] ? tipoVuelta : '';
+
+    /* «Solo tarjeta»: sólo se ofrece en una compra del correo que trae su
+       tarjeta, que es la única que puede contar en algún sitio sin
+       presupuesto (store.js, `esSoloTarjeta`). Se mira el gasto guardado y no
+       el borrador, para que reescribir la nota no haga aparecer y desaparecer
+       la opción. */
+    const guardado = editando ? Store.gasto(id) : null;
+    const conTarjeta = guardado ? Store.tarjetaDeGasto(guardado) : null;
+    const eraSoloTarjeta = Store.esSoloTarjeta(guardado);
+    // Un gasto «solo tarjeta» no tiene ficha de presupuesto a la que volver:
+    // se vuelve a su tarjeta, si está registrada, o al Resumen.
+    const suTarjeta = conTarjeta ? Store.identificarTarjeta(conTarjeta.banco, conTarjeta.ultimos4) : null;
     const salida = desdeOtra ? '#/' + opciones.vuelta
-      : (editando ? '#/presupuesto/' + destino : '#/resumen');
+      : eraSoloTarjeta ? (suTarjeta ? '#/tarjeta/' + suTarjeta.tarjeta.id : '#/resumen')
+        : (editando ? '#/presupuesto/' + destino : '#/resumen');
     const refrescar = () => App.render();
 
     const inMonto = el('input.in-amount', {
@@ -2230,6 +2243,29 @@
 
       el('section.card', [
         el('h2.card-title', { text: '¿De qué presupuestos sale?' }),
+        conTarjeta ? el('div.pre-chips', [el('button.pre-chip', {
+          type: 'button',
+          class: 'pre-chip pre-chip-solo' + (b.soloTarjeta ? ' is-active' : ''),
+          'aria-pressed': b.soloTarjeta ? 'true' : 'false',
+          onclick: () => {
+            if (b.soloTarjeta) {
+              // Quitarlo es volver a un presupuesto: el primero de la lista.
+              b.soloTarjeta = false;
+              b.presupuestos = [lista[0].id];
+            } else {
+              b.soloTarjeta = true;
+              b.presupuestos = [];
+            }
+            refrescar();
+          }
+        }, [
+          el('span.pre-chip-marca', { text: b.soloTarjeta ? '✓' : '+' }),
+          el('span', { text: '💳 De ninguno: solo tarjeta' })
+        ])]) : null,
+        b.soloTarjeta ? el('p.hint', {
+          text: 'No descuenta de ningún presupuesto. Cuenta en su tarjeta (' + conTarjeta.banco +
+            ' ****' + conTarjeta.ultimos4 + '), en el Resumen y en la búsqueda.'
+        }) : null,
         el('div.pre-chips', lista.map((p) => {
           const activo = b.presupuestos.indexOf(p.id) >= 0;
           return el('button.pre-chip', {
@@ -2243,6 +2279,8 @@
                 if (b.presupuestos.length === 1) return;
                 b.presupuestos = b.presupuestos.filter((x) => x !== p.id);
               } else {
+                // Elegir un presupuesto deja de ser «solo tarjeta».
+                b.soloTarjeta = false;
                 b.presupuestos = b.presupuestos.concat([p.id]);
                 if (!editando && b.presupuestos.length === 1) b.moneda = p.moneda;
                 if (!b.repartos[p.id]) b.repartos[p.id] = '';
@@ -2444,10 +2482,12 @@
     const b = borradorGasto;
     const monto = D.leerImporte(b.monto);
     if (monto === null || monto <= 0) { alert('Escribe cuánto costó.'); return; }
-    if (!b.presupuestos.length) { alert('Elige de qué presupuesto sale.'); return; }
+    if (!b.presupuestos.length && !b.soloTarjeta) { alert('Elige de qué presupuesto sale.'); return; }
 
     let asignaciones;
-    if (b.presupuestos.length === 1 || b.modo === 'completo') {
+    if (b.soloTarjeta) {
+      asignaciones = [];
+    } else if (b.presupuestos.length === 1 || b.modo === 'completo') {
       asignaciones = b.presupuestos.map((pid) => ({ presupuestoId: pid, monto: monto }));
     } else {
       asignaciones = b.presupuestos.map((pid) => ({
@@ -2465,6 +2505,9 @@
 
     const datos = {
       asignaciones: asignaciones,
+      // Siempre explícito: si no, al pasar un «solo tarjeta» a un presupuesto
+      // la marca vieja se quedaría puesta (`updateGasto` mezcla, no reemplaza).
+      soloTarjeta: !!b.soloTarjeta,
       monto: monto,
       moneda: b.moneda,
       categoria: b.categoria,
@@ -2494,7 +2537,7 @@
     if (!id && b.origenCorreo) Store.cerrarNoReconocido(b.origenCorreo);
 
     borradorGasto = null;
-    location.hash = vuelta || ('#/presupuesto/' + destino);
+    location.hash = vuelta || (destino ? '#/presupuesto/' + destino : '#/resumen');
   }
 
   /* ---------- categorías ---------------------------------------------------- */

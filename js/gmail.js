@@ -706,9 +706,18 @@
 
      Es sólo lo que se ofrece: nada se apunta sin pulsar Apuntar (§7). */
   function presupuestoPropuesto(p) {
+    const deTarjeta = Store.presupuestoDeTarjeta(p.banco, p.tarjeta);
     return p.presupuestoId ||
-      Store.presupuestoDeTarjeta(p.banco, p.tarjeta) ||
+      (deTarjeta !== Store.SOLO_TARJETA ? deTarjeta : null) ||
       Store.gmail().presupuestoPorDefecto;
+  }
+
+  /* Si la tarjeta (o la adicional) está puesta como «solo tarjeta», la compra
+     se propone así: sin presupuesto. El presupuesto de arriba se sigue
+     calculando, porque es el que queda marcado si se cambia a «Compra». */
+  function propuestaSoloTarjeta(p) {
+    return !p.presupuestoId && !!p.tarjeta &&
+      Store.presupuestoDeTarjeta(p.banco, p.tarjeta) === Store.SOLO_TARJETA;
   }
 
   /* «****1234», y si es de una tarjeta registrada, su nombre y el de la
@@ -737,7 +746,8 @@
         categoria: p.categoria || 'otros',
         // 'compra' apunta un gasto normal; 'fijos' y 'otros' lo meten en las
         // dos cajas del periodo, que son las que NO cuentan como compra.
-        destino: 'compra',
+        // 'tarjeta' la apunta sin presupuesto: sólo cuenta en su tarjeta.
+        destino: propuestaSoloTarjeta(p) ? 'tarjeta' : 'compra',
         /* Un aviso que nadie ha tocado sigue al presupuesto que se recordó del
            último que se apuntó: es lo que hace que, tras mandar uno a la
            tarjeta de crédito, los demás se ofrezcan solos ahí sin ir de uno en
@@ -751,6 +761,7 @@
     const b = borradores[p.id];
     if (!b.tocado) {
       b.presupuestos = [presupuestoPropuesto(p)];
+      b.destino = propuestaSoloTarjeta(p) ? 'tarjeta' : 'compra';
     }
 
     // Alguno puede haberse archivado desde entonces. Se quitan los que ya no
@@ -774,17 +785,23 @@
   function tarjetaPendiente(p, presupuestos) {
     const cambios = borradorDe(p, presupuestos);
 
+    /* Sin títulos encima de cada campo (se pidió la bandeja más compacta): el
+       comercio lleva el texto de ejemplo dentro, el importe lleva delante su
+       moneda (₡ o $), y la categoría se reconoce por su emoji. Los títulos
+       siguen ahí para el lector de pantalla, en `aria-label`. */
     const inComercio = el('input', {
-      type: 'text', value: cambios.comercio, placeholder: 'Comercio',
+      type: 'text', value: cambios.comercio, placeholder: 'Comercio', 'aria-label': 'Comercio',
       oninput: (e) => { cambios.comercio = e.target.value; cambios.tocado = true; }
     });
 
     const inMonto = el('input.in-amount-sm', {
       type: 'text', inputmode: 'decimal', value: cambios.monto,
+      'aria-label': 'Importe en ' + (p.moneda === 'USD' ? 'dólares' : 'colones'),
       oninput: (e) => { cambios.monto = e.target.value; cambios.tocado = true; pintarSobrante(); }
     });
 
     const selCategoria = el('select', {
+      'aria-label': 'Categoría',
       onchange: (e) => { cambios.categoria = e.target.value; cambios.tocado = true; }
     }, Store.categorias().map((c) => el('option', {
       value: c.key, selected: c.key === cambios.categoria, text: c.emoji + '  ' + c.nombre
@@ -801,13 +818,17 @@
        Se repinta a mano, sin `App.render()`: rehacer la bandeja perdería lo
        tecleado en el comercio y el importe de ÉSTA y de todas las demás
        tarjetas, que guardan sus cambios en memoria hasta que se pulsa Apuntar. */
+    /* «Solo tarjeta» sólo cuando el correo trae los dígitos: sin tarjeta, una
+       compra sin presupuesto no contaría en ningún sitio. */
     const CAJAS = [
       { valor: 'compra', texto: 'Compra' },
       { valor: 'fijos', texto: 'Gasto fijo' },
       { valor: 'otros', texto: 'Otro gasto' }
-    ];
+    ].concat(p.tarjeta ? [{ valor: 'tarjeta', texto: 'Solo tarjeta' }] : []);
 
-    const cajaSeg = el('div');
+    // Con cuatro opciones van las cuatro en una fila, con letra algo menor
+    // (app.css, «bandeja más compacta»).
+    const cajaSeg = el('div', { class: CAJAS.length === 4 ? 'caja-cuatro' : '' });
     const cajaPre = el('div');
     const cajaReparto = el('div.repartos');
     const avisoDestino = el('p.hint');
@@ -934,6 +955,10 @@
 
     function pintarDestino() {
       const esCompra = cambios.destino === 'compra';
+      const esTarjeta = cambios.destino === 'tarjeta';
+      // Sin presupuesto no hay nada que elegir: la lista se esconde, pero lo
+      // marcado se conserva por si se vuelve a «Compra».
+      campoPre.style.display = esTarjeta ? 'none' : '';
 
       // Al salir de «Compra» sólo puede quedar uno: se conserva el primero, que
       // es el que se estaba mirando arriba del todo.
@@ -953,7 +978,13 @@
       pintarSobrante();
 
       avisoDestino.hidden = esCompra;
-      if (!esCompra) {
+      if (esTarjeta) {
+        const quien = Store.identificarTarjeta(p.banco, p.tarjeta);
+        avisoDestino.textContent = 'Se apunta sin presupuesto: no descuenta de ninguno, pero ' +
+          'cuenta en su tarjeta, en el Resumen y en la búsqueda.' +
+          (quien ? '' : ' Esta tarjeta aún no está registrada: regístrala en la pestaña ' +
+            'Tarjetas para verla allí.');
+      } else if (!esCompra) {
         const pre = elegidos()[0];
         const ciclo = pre ? Store.cicloDe(pre, p.fecha) : null;
         const donde = cambios.destino === 'fijos' ? 'los gastos fijos' : 'los otros gastos';
@@ -966,6 +997,9 @@
           'la lista de gastos ni en «En qué se fue».';
       }
     }
+
+    // Las chapas de presupuesto, sin título: el ✓ ya dice de cuál sale.
+    const campoPre = el('div', { 'aria-label': '¿De qué presupuestos sale?', role: 'group' }, [cajaPre]);
 
     pintarDestino();
 
@@ -984,16 +1018,16 @@
       }) : null,
 
       el('div.pendiente-linea', [
-        el('div.field', [el('span', { text: 'Comercio' }), inComercio]),
-        el('div.field.field-monto', [
-          el('span', { text: 'Importe (' + (p.moneda === 'USD' ? 'dólares' : 'colones') + ')' }),
+        inComercio,
+        el('label.monto-moneda', [
+          el('span.monto-signo', { text: p.moneda === 'USD' ? '$' : '₡', 'aria-hidden': 'true' }),
           inMonto
         ])
       ]),
 
-      el('div.field', [el('span', { text: '¿Qué es?' }), cajaSeg]),
+      cajaSeg,
 
-      el('div.field', [el('span', { text: '¿De qué presupuestos sale?' }), cajaPre]),
+      campoPre,
       cajaReparto,
       sobrante,
       avisoDestino,
@@ -1002,7 +1036,7 @@
       // una etiqueta —no cuenta en «En qué se fue» ni gasta tope—, pero es la
       // que pone el emoji en la tarjeta y evita perder lo que el correo ya
       // había adivinado.
-      el('div.field', [el('span', { text: 'Categoría' }), selCategoria]),
+      selCategoria,
 
       el('div.form-actions', [
         el('button.btn', {
@@ -1024,12 +1058,15 @@
     const monto = D.leerImporte(cambios.monto);
     if (monto === null || monto <= 0) { alert('El importe no se entiende.'); return; }
 
-    if (cambios.destino === 'compra') {
-      const asignaciones = repartoDelGasto(p, cambios, monto);
+    const soloTarjeta = cambios.destino === 'tarjeta' && !!p.tarjeta;
+
+    if (cambios.destino === 'compra' || soloTarjeta) {
+      const asignaciones = soloTarjeta ? [] : repartoDelGasto(p, cambios, monto);
       if (!asignaciones) return;
 
       Store.addGasto({
         asignaciones: asignaciones,
+        soloTarjeta: soloTarjeta,
         monto: monto,
         moneda: p.moneda,
         categoria: cambios.categoria,
@@ -1053,8 +1090,9 @@
     }
 
     // Se recuerda el primero: lo normal es que el siguiente vaya al mismo, y
-    // así no hay que tocarlo en cada tarjeta.
-    Store.setGmail({ presupuestoPorDefecto: cambios.presupuestos[0] });
+    // así no hay que tocarlo en cada tarjeta. Una «solo tarjeta» no eligió
+    // presupuesto, así que no cambia el recordado.
+    if (!soloTarjeta) Store.setGmail({ presupuestoPorDefecto: cambios.presupuestos[0] });
     Store.cerrarPendiente(p.id);
     App.render();
   }

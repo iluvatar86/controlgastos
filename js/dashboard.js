@@ -26,11 +26,15 @@
      explicara. Lo cerrado se consulta entero en el historial.
 
      Un gasto que está en dos presupuestos cuenta mientras al menos uno siga
-     activo: el dinero sigue saliendo de un presupuesto vivo. */
+     activo: el dinero sigue saliendo de un presupuesto vivo.
+
+     Las compras «solo tarjeta» cuentan siempre: no están en ningún
+     presupuesto, pero es dinero gastado (lo decidió el usuario). */
   function gastosActivos() {
     const vivos = {};
     Store.presupuestos().forEach((p) => { vivos[p.id] = true; });
-    return Store.gastos().filter((g) => Store.presupuestosDe(g).some((id) => vivos[id]));
+    return Store.gastos().filter((g) =>
+      Store.esSoloTarjeta(g) || Store.presupuestosDe(g).some((id) => vivos[id]));
   }
 
   function sumaEntre(desde, hasta) {
@@ -210,7 +214,7 @@
         const dentro = Store.presupuestosDe(g).map((id) => Store.presupuesto(id)).filter(Boolean);
         const donde = dentro.length
           ? dentro[0].nombre + (dentro.length > 1 ? ' +' + (dentro.length - 1) : '')
-          : 'sin presupuesto';
+          : (Store.esSoloTarjeta(g) ? 'solo tarjeta' : 'sin presupuesto');
         return el('li', [
           el('a.gasto-row', { href: '#/gasto/' + g.id }, [
             el('span.gasto-emoji', { style: { background: cat.color + '22' }, text: cat.emoji }),

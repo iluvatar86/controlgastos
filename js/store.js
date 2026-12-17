@@ -159,6 +159,12 @@
     }
 
     (d.gastos || []).forEach((g) => {
+      // Una compra «solo tarjeta» no tiene presupuesto a propósito: no es un
+      // gasto viejo al que haya que buscarle uno (ver `esSoloTarjeta`).
+      if (g.soloTarjeta) {
+        if (!Array.isArray(g.asignaciones)) g.asignaciones = [];
+        return;
+      }
       if (!Array.isArray(g.asignaciones) || !g.asignaciones.length) {
         g.asignaciones = [{ presupuestoId: g.presupuestoId || null, monto: Number(g.monto) || 0 }];
       }
@@ -334,14 +340,15 @@
 
   /* Borrar un presupuesto se lleva los gastos que sólo estaban en él: un gasto
      sin presupuesto no significa nada. Los que además estaban en otro
-     presupuesto NO se borran; sólo dejan de contar en este. */
+     presupuesto NO se borran; sólo dejan de contar en este. Las compras «solo
+     tarjeta» no estaban en ninguno, así que no se tocan. */
   function deletePresupuesto(id) {
     const d = load();
     d.presupuestos = d.presupuestos.filter((p) => p.id !== id);
     d.gastos.forEach((g) => {
       g.asignaciones = asignaciones(g).filter((a) => a.presupuestoId !== id);
     });
-    d.gastos = d.gastos.filter((g) => g.asignaciones.length);
+    d.gastos = d.gastos.filter((g) => g.soloTarjeta || g.asignaciones.length);
     save();
   }
 
@@ -884,7 +891,7 @@
     // El tipo de cambio se estampa siempre, haga falta convertir o no: mañana
     // el gasto puede acabar en un presupuesto de la otra moneda.
     item.tipoCambio = Number(item.tipoCambio) || Number(d.ajustes.tipoCambio) || 1;
-    item.asignaciones = limpiarAsignaciones(item.asignaciones, item.monto);
+    ajustarSoloTarjeta(item);
     d.gastos.push(item);
     save();
     return item;
@@ -908,9 +915,34 @@
     item.hora = limpiarHora(item.hora);
     item.monto = Number(item.monto) || 0;
     item.tipoCambio = Number(item.tipoCambio) || Number(ajustes().tipoCambio) || 1;
-    item.asignaciones = limpiarAsignaciones(item.asignaciones, item.monto);
+    ajustarSoloTarjeta(item);
     save();
     return item;
+  }
+
+  /* Compras «solo tarjeta»: las del correo que se pagaron con una tarjeta y
+     no salen de ningún presupuesto (lo que paga otro, lo que se devuelve, lo
+     del trabajo...). Cuentan en su tarjeta, en el Resumen y en la búsqueda,
+     pero no descuentan de nada. Se marcan con `soloTarjeta: true` y van con
+     `asignaciones: []`.
+
+     La marca es explícita y no «sin asignaciones» a secas, porque un gasto sin
+     presupuesto sigue siendo, para todo lo demás, un dato roto que hay que
+     reparar (`load`, `limpiarAsignaciones`). Y sólo vale si la compra lleva
+     tarjeta: sin tarjeta no contaría en ningún sitio y sería dinero perdido,
+     así que entonces se le busca un presupuesto como siempre. */
+  function esSoloTarjeta(g) {
+    return !!(g && g.soloTarjeta);
+  }
+
+  function ajustarSoloTarjeta(item) {
+    if (item.soloTarjeta && tarjetaDeGasto(item)) {
+      item.soloTarjeta = true;
+      item.asignaciones = [];
+      return;
+    }
+    delete item.soloTarjeta;
+    item.asignaciones = limpiarAsignaciones(item.asignaciones, item.monto);
   }
 
   function deleteGasto(id) {
@@ -1286,8 +1318,14 @@
     return isFinite(n) && n >= min && n <= max ? n : porDefecto;
   }
 
+  /* Lo que se guarda en `presupuestoId` de una tarjeta o adicional cuando sus
+     compras no van a ningún presupuesto (ver `esSoloTarjeta`). No es el id de
+     ningún presupuesto: los ids llevan siempre el prefijo `pre-`. */
+  const SOLO_TARJETA = 'solo-tarjeta';
+
   function limpiarTarjeta(t, id) {
-    const presupuestoValido = (pid) => (pid && presupuesto(pid) ? pid : null);
+    const presupuestoValido = (pid) =>
+      (pid === SOLO_TARJETA || (pid && presupuesto(pid)) ? pid : null);
     return {
       id: id || t.id || uid('tar'),
       banco: String(t.banco || '').trim(),
@@ -1371,11 +1409,16 @@
 
   /* El presupuesto que la bandeja propone para una compra de esa tarjeta: el
      de la adicional si tiene uno propio, si no el de la titular. Sólo si sigue
-     existiendo y activo; si no, nada, y la bandeja hace lo de siempre. */
+     existiendo y activo; si no, nada, y la bandeja hace lo de siempre.
+
+     En lugar de un presupuesto, la tarjeta (o la adicional) puede llevar
+     `SOLO_TARJETA`: sus compras se proponen como «solo tarjeta», sin
+     presupuesto. Entonces devuelve ese mismo valor. */
   function presupuestoDeTarjeta(banco, ultimos4) {
     const quien = identificarTarjeta(banco, ultimos4);
     if (!quien) return null;
     const id = (quien.adicional && quien.adicional.presupuestoId) || quien.tarjeta.presupuestoId;
+    if (id === SOLO_TARJETA) return SOLO_TARJETA;
     const pre = id ? presupuesto(id) : null;
     return pre && estaActivo(pre) ? pre.id : null;
   }
@@ -1544,6 +1587,7 @@
     resumen, porCategoria, porDia,
     limitesDe, limiteDe, avisoDeLimites, setLimite, estadoDeTope, AVISO,
     tarjetas, tarjeta, addTarjeta, updateTarjeta, deleteTarjeta, duenoDeDigitos,
+    SOLO_TARJETA, esSoloTarjeta,
     identificarTarjeta, tarjetaDeGasto, presupuestoDeTarjeta, claveDeBanco,
     cicloDeTarjeta, cicloDeTarjetaVecino, resumenDeTarjeta, tarjetasSinRegistrar,
     exportAll, importAll, clearAll, stats,

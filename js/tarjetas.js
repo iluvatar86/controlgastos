@@ -216,12 +216,7 @@
         el('p.hint', { text: estado + '. Corte el ' + D.fechaMedia(ciclo.fin) + '.' })
       ]),
 
-      t.adicionales.length ? desglose(r) : null,
-
-      el('section.card', [
-        el('h2.card-title', { text: 'Compras' + (r.n ? ' (' + r.n + ')' : '') }),
-        r.n ? listaDeCompras(r.gastos, t) : el('p.muted', { text: 'No hay compras del correo con esta tarjeta en este periodo.' })
-      ]),
+      seccionDeCompras(t, r),
 
       el('p.hint.tarjeta-aviso', {
         text: 'Es una estimación con las compras que llegaron por el correo. Una compra hecha ' +
@@ -253,18 +248,172 @@
     ]);
   }
 
-  // Cuánto es de la titular y de cada adicional. Las que no gastaron salen
-  // con «Nada»: así se ve que no gastaron, en vez de desaparecer.
-  function desglose(r) {
-    return el('section.card', [
-      el('h2.card-title', { text: 'Por tarjeta' }),
-      el('ul.desglose-list', r.filas.map((f) => el('li.desglose', [
+  /* ---------- las compras del periodo, y cómo estrecharlas -------------------
+
+     Dos filtros, que se suman:
+
+     - **De quién**: tocar una fila de «Por tarjeta» deja sólo las compras de
+       la titular o de esa adicional. Tocarla otra vez, o «Todas», lo quita.
+     - **Por palabra**: el mismo buscador que la ficha de un presupuesto y la
+       búsqueda general, con Buscar/Excluir (`Views.helpers.selectorDeModo`,
+       `filtrarPorTexto`). Así «amaz» funciona igual en los tres sitios.
+
+     Se recuerdan por tarjeta mientras la app está abierta, también al cambiar
+     de periodo: se está mirando «lo de Ana» o «lo de Amazon» mes a mes.
+
+     Escribir no pasa por `App.render()`: el campo perdería el foco y en el
+     móvil se cerraría el teclado. Se repintan a mano el desglose y la lista. */
+  const filtros = {};
+
+  function filtroDe(id) {
+    if (!filtros[id]) filtros[id] = { quien: '', texto: '', modo: 'buscar', monedas: { CRC: true, USD: true } };
+    return filtros[id];
+  }
+
+  // 'titular', o el id de la adicional con que se pagó: las mismas claves que
+  // las filas de `Store.resumenDeTarjeta`.
+  function claveDeCompra(g) {
+    const pagada = Store.tarjetaDeGasto(g);
+    const quien = pagada ? Store.identificarTarjeta(pagada.banco, pagada.ultimos4) : null;
+    return quien && quien.adicional ? quien.adicional.id : 'titular';
+  }
+
+  function seccionDeCompras(t, r) {
+    const f = filtroDe(t.id);
+    // Una adicional que se quitó de la tarjeta ya no puede estar elegida.
+    if (f.quien && !r.filas.some((x) => x.clave === f.quien)) f.quien = '';
+    const conDesglose = t.adicionales.length > 0;
+
+    const listaDesglose = el('ul.desglose-list');
+
+    const titulo = el('h2.card-title');
+    const todas = el('button.link-soft.link-boton', {
+      type: 'button', text: 'Todas', onclick: () => { f.quien = ''; pintar(); }
+    });
+
+    const campo = el('input.busca-campo', {
+      type: 'text', value: f.texto,
+      placeholder: 'Buscar comercio, nota o categoría',
+      autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search',
+      'aria-label': 'Buscar en las compras de la tarjeta',
+      oninput: () => { f.texto = campo.value; pintar(); }
+    });
+    const borrar = el('button.busca-x', {
+      type: 'button', 'aria-label': 'Borrar la búsqueda', text: '✕',
+      onclick: () => { campo.value = ''; f.texto = ''; campo.focus(); pintar(); }
+    });
+    const buscador = el('div.buscador', [campo, borrar]);
+    const selector = h().selectorDeModo(campo, buscador, (m) => { f.modo = m; pintar(); });
+    selector.marcar(f.modo);
+    /* Por moneda: ₡ y $, encendidos los dos al principio. Apagar uno deja
+       sólo las compras de la otra moneda, para verlas por separado (lo pidió
+       el usuario). Los dos apagados no se permite: no enseñaría nada, y es más
+       fácil de entender que el último encendido no se pueda apagar. */
+    const MONEDAS = [{ moneda: 'CRC', signo: '₡', nombre: 'colones' }, { moneda: 'USD', signo: '$', nombre: 'dólares' }];
+    const botonesMoneda = MONEDAS.map((m) => el('button.moneda-filtro', {
+      type: 'button', text: m.signo,
+      onclick: () => {
+        const otra = m.moneda === 'CRC' ? 'USD' : 'CRC';
+        if (f.monedas[m.moneda] && !f.monedas[otra]) return;
+        f.monedas[m.moneda] = !f.monedas[m.moneda];
+        pintar();
+      }
+    }));
+    const filaBusca = el('div.busca-con-monedas', [buscador, el('div.monedas-filtro', botonesMoneda)]);
+    const filtroTexto = el('div.filtro-texto', [selector, filaBusca]);
+    filtroTexto.hidden = !r.n;
+
+    const chapa = el('p.filtro-dia');
+    const suma = el('p.filtro-busca');
+    const cajaLista = el('div');
+
+    // Cuánto es de la titular y de cada adicional. Las que no gastaron salen
+    // con «Nada»: así se ve que no gastaron, en vez de desaparecer.
+    function filaDeDesglose(x) {
+      const elegida = f.quien === x.clave;
+      return el('li', [el('button.desglose', {
+        type: 'button',
+        class: 'desglose' + (elegida ? ' is-elegido' : ''),
+        'aria-pressed': elegida ? 'true' : 'false',
+        onclick: () => { f.quien = elegida ? '' : x.clave; pintar(); }
+      }, [
         el('div.desglose-texto', [
-          el('strong', { text: f.nombre }),
-          el('span', { text: '****' + f.ultimos4 + (f.n ? ' · ' + f.n + (f.n === 1 ? ' compra' : ' compras') : '') })
+          el('strong', { text: x.nombre }),
+          el('span', { text: '****' + x.ultimos4 + (x.n ? ' · ' + x.n + (x.n === 1 ? ' compra' : ' compras') : '') })
         ]),
-        el('div.pago-montos', (importes(f) || ['Nada']).map((x) => el('span.pago-v', { text: x })))
-      ])))
+        el('div.pago-montos', (importes(x) || ['Nada']).map((v) => el('span.pago-v', { text: v })))
+      ])]);
+    }
+
+    function nadaQueEnsenar(escrito, fila, unaMoneda) {
+      const de = (fila ? ' de ' + fila.nombre : '') + (unaMoneda ? ' en ' + unaMoneda.nombre : '');
+      if (unaMoneda && !escrito) return 'No hay compras' + de + ' en este periodo.';
+      if (escrito && f.modo === 'excluir') return 'Todas las compras' + de + ' dicen ' + h().palabrasConO(escrito) + '.';
+      if (escrito) return 'Ninguna compra' + de + ' dice «' + escrito + '».';
+      if (fila) return fila.nombre + ' no tiene compras en este periodo.';
+      return 'No hay compras del correo con esta tarjeta en este periodo.';
+    }
+
+    function pintar() {
+      const escrito = f.texto.trim();
+      const fila = f.quien ? r.filas.find((x) => x.clave === f.quien) : null;
+      const deQuien = fila ? r.gastos.filter((g) => claveDeCompra(g) === f.quien) : r.gastos;
+      // Con una sola moneda encendida, la que es; con las dos, ninguna filtra.
+      const unaMoneda = f.monedas.CRC && f.monedas.USD ? null
+        : MONEDAS.find((m) => f.monedas[m.moneda]);
+      const enMoneda = unaMoneda ? deQuien.filter((g) => g.moneda === unaMoneda.moneda) : deQuien;
+      const vistos = h().filtrarPorTexto(enMoneda, escrito, f.modo);
+
+      botonesMoneda.forEach((b, i) => {
+        const on = !!f.monedas[MONEDAS[i].moneda];
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-label', (on ? 'Ocultar' : 'Mostrar') + ' las compras en ' + MONEDAS[i].nombre);
+      });
+
+      titulo.textContent = 'Compras' + (vistos.length ? ' (' + vistos.length + ')' : '');
+      todas.hidden = !fila;
+      chapa.hidden = !fila;
+      if (fila) chapa.textContent = 'Solo ' + fila.nombre + ' ****' + fila.ultimos4;
+
+      // Filtrando, lo que se quiere saber es cuánto suma lo que salió. En
+      // colones y dólares por separado, como todo en esta pestaña.
+      suma.hidden = !((escrito || fila || unaMoneda) && vistos.length);
+      if (!suma.hidden) {
+        const tot = { CRC: 0, USD: 0 };
+        vistos.forEach((g) => { tot[g.moneda] = (tot[g.moneda] || 0) + g.monto; });
+        const texto = (importes(tot) || [D.dinero(0, 'CRC')]).join(' · ');
+        suma.textContent = escrito && f.modo === 'excluir'
+          ? 'Sin ' + h().palabrasConO(escrito) + ': ' + texto
+          : 'Suman ' + texto;
+      }
+      borrar.hidden = !escrito;
+
+      if (conDesglose) {
+        D.clear(listaDesglose);
+        r.filas.forEach((x) => listaDesglose.appendChild(filaDeDesglose(x)));
+      }
+
+      D.clear(cajaLista);
+      cajaLista.appendChild(vistos.length
+        ? listaDeCompras(vistos, t)
+        : el('p.muted', { text: nadaQueEnsenar(escrito, fila, unaMoneda) }));
+    }
+
+    pintar();
+
+    return el('div.secciones-tarjeta', [
+      conDesglose ? el('section.card', [
+        el('div.card-head', [
+          el('h2.card-title', { text: 'Por tarjeta' }),
+          el('span.hint', { text: 'Toca una para filtrar' })
+        ]),
+        listaDesglose
+      ]) : null,
+      el('section.card', [
+        el('div.card-head', [titulo, todas]),
+        filtroTexto, chapa, suma, cajaLista
+      ])
     ]);
   }
 
@@ -297,7 +446,8 @@
         el('div.gasto-main', [
           el('span.gasto-name', { text: g.comercio || cat.nombre }),
           el('span.gasto-meta', {
-            text: (g.hora ? g.hora + ' · ' : '') + (conQue ? conQue + ' · ' : '') + cat.nombre
+            text: (g.hora ? g.hora + ' · ' : '') + (conQue ? conQue + ' · ' : '') + cat.nombre +
+              (Store.esSoloTarjeta(g) ? ' · sin presupuesto' : '')
           })
         ]),
         el('div.gasto-amount', [el('span.gasto-v', { text: D.dinero(g.monto, g.moneda) })])
@@ -373,10 +523,14 @@
     const presupuestos = Store.presupuestos();
     const opcionesDePresupuesto = (vacio, actual) => {
       const lista = presupuestos.slice();
-      const extra = actual && !lista.some((p) => p.id === actual) ? Store.presupuesto(actual) : null;
+      const extra = actual && actual !== Store.SOLO_TARJETA && !lista.some((p) => p.id === actual)
+        ? Store.presupuesto(actual) : null;
       if (extra) lista.push(extra);
+      // La última opción es «ninguno»: las compras se proponen sin presupuesto,
+      // sólo para que cuenten en la tarjeta (store.js, `SOLO_TARJETA`).
       return [el('option', { value: '', text: vacio })]
-        .concat(lista.map((p) => el('option', { value: p.id, text: (p.emoji ? p.emoji + ' ' : '') + p.nombre })));
+        .concat(lista.map((p) => el('option', { value: p.id, text: (p.emoji ? p.emoji + ' ' : '') + p.nombre })))
+        .concat([el('option', { value: Store.SOLO_TARJETA, text: '💳 Ninguno: solo registrar en la tarjeta' })]);
     };
     const selPre = el('select', { onchange: (e) => { b.presupuestoId = e.target.value || null; } },
       opcionesDePresupuesto('Ninguno', b.presupuestoId));
@@ -460,7 +614,9 @@
       el('section.card', [
         h().campo('Presupuesto que se sugiere', selPre,
           'Al llegar una compra de esta tarjeta por el correo, la bandeja propone este presupuesto. ' +
-          'Tú lo confirmas o lo cambias. Las adicionales usan este, salvo que les elijas otro.')
+          'Tú lo confirmas o lo cambias. Con «solo registrar en la tarjeta», la compra se propone ' +
+          'sin presupuesto: cuenta aquí, pero no descuenta de ninguno. Las adicionales usan lo ' +
+          'mismo, salvo que les elijas otra cosa.')
       ]),
 
       el('div.sticky-save', [

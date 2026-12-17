@@ -301,7 +301,7 @@
     } else {
       donde = dentro.length
         ? dentro[0].nombre + (dentro.length > 1 ? ' +' + (dentro.length - 1) : '')
-        : 'sin presupuesto';
+        : (Store.esSoloTarjeta(g) ? 'solo tarjeta' : 'sin presupuesto');
     }
 
     const cuenta = preId ? Store.montoAsignadoEn(g, preId, g.moneda) : g.monto;
@@ -374,7 +374,7 @@
 
     const filas = datos.vistos.map((g) => {
       const nombres = Store.presupuestosDe(g).map((id) => Store.presupuesto(id))
-        .filter(Boolean).map((p) => p.nombre).join(' + ');
+        .filter(Boolean).map((p) => p.nombre).join(' + ') || (Store.esSoloTarjeta(g) ? 'Solo tarjeta' : '');
       const cuenta = preId ? Store.montoAsignadoEn(g, preId, g.moneda) : g.monto;
       return [
         g.fecha,

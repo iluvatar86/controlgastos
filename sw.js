@@ -5,7 +5,7 @@
    los teléfonos seguirán abriendo la copia guardada de la versión anterior.
 --------------------------------------------------------------------------- */
 
-const VERSION = 'controlgastos-v39';
+const VERSION = 'controlgastos-v40';
 
 const FILES = [
   './',
