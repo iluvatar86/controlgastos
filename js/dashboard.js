@@ -18,28 +18,24 @@
     return Store.montoEnMonedaDe(gasto, monedaBase());
   }
 
-  /* El Resumen cuenta SOLO los gastos de presupuestos activos.
+  /* El Resumen cuenta TODAS las compras, estén en el presupuesto que estén.
 
-     Si contara también los de un presupuesto vencido o desactivado, las
-     baldosas y la lista de presupuestos dirían cosas distintas: el viaje ya no
-     aparecería abajo pero su dinero seguiría sumando arriba, sin que nada lo
-     explicara. Lo cerrado se consulta entero en el historial.
+     Hasta v40 contaba sólo las de presupuestos activos, para que las baldosas
+     cuadraran con la lista de presupuestos de abajo. El usuario lo quiso al
+     revés: el Resumen habla de lo que se compró, y lo de cada presupuesto se
+     mira en su tarjeta («Tus presupuestos», que se queda). Así una compra de
+     un viaje ya cerrado o una «solo tarjeta» cuentan igual que las demás.
 
-     Un gasto que está en dos presupuestos cuenta mientras al menos uno siga
-     activo: el dinero sigue saliendo de un presupuesto vivo.
-
-     Las compras «solo tarjeta» cuentan siempre: no están en ningún
-     presupuesto, pero es dinero gastado (lo decidió el usuario). */
-  function gastosActivos() {
-    const vivos = {};
-    Store.presupuestos().forEach((p) => { vivos[p.id] = true; });
-    return Store.gastos().filter((g) =>
-      Store.esSoloTarjeta(g) || Store.presupuestosDe(g).some((id) => vivos[id]));
+     «Compras» son los gastos apuntados. Los apuntes de «Gastos fijos» y «Otros
+     gastos» de cada periodo no son compras (§ cajas) y no entran aquí, igual
+     que no entraban antes. */
+  function compras() {
+    return Store.gastos();
   }
 
   function sumaEntre(desde, hasta) {
     const base = monedaBase();
-    const total = gastosActivos()
+    const total = compras()
       .filter((g) => g.fecha >= desde && g.fecha <= hasta)
       .reduce((s, g) => s + enBase(g), 0);
     return D.redondear(total, base);
@@ -63,6 +59,7 @@
     const hoyTotal = sumaEntre(hoy, hoy);
     const mesTotal = sumaEntre(primeroDelMes, hoy);
     const semanaTotal = sumaEntre(D.sumarDias(hoy, -6), hoy);
+    const comprasDelMes = compras().filter((g) => g.fecha >= primeroDelMes && g.fecha <= hoy).length;
 
     return el('div', [
       Views.helpers.header('Resumen', D.fechaLarga(hoy),
@@ -75,7 +72,9 @@
         baldosa('Hoy', D.dinero(hoyTotal, base)),
         baldosa('Últimos 7 días', D.dinero(semanaTotal, base)),
         baldosa('Este mes', D.dinero(mesTotal, base)),
-        baldosa('Presupuestos', String(lista.length))
+        // Era el número de presupuestos; con el Resumen hablando de compras,
+        // cuántas van este mes dice más.
+        baldosa('Compras este mes', String(comprasDelMes))
       ]),
 
       el('a.btn.btn-primary.btn-block', { href: '#/nuevo', text: '+ Apuntar un gasto' }),
@@ -145,7 +144,7 @@
     const base = monedaBase();
     const mapa = {};
     const cuantos = {};
-    gastosActivos().forEach((g) => {
+    compras().forEach((g) => {
       mapa[g.fecha] = (mapa[g.fecha] || 0) + enBase(g);
       cuantos[g.fecha] = (cuantos[g.fecha] || 0) + 1;
     });
@@ -197,8 +196,23 @@
     ]);
   }
 
+  /* Con qué tarjeta se pagó, por su nombre y sin dígitos (lo pidió así):
+     «Visa Oro», o «Visa Oro (Ana)» si fue con una adicional. Una tarjeta que
+     no está registrada se nombra por su banco, que es lo único que se sabe.
+     Las compras apuntadas a mano no llevan tarjeta: nada. */
+  function nombreDeTarjeta(g) {
+    const pagada = Store.tarjetaDeGasto(g);
+    if (!pagada) return '';
+    const quien = Store.identificarTarjeta(pagada.banco, pagada.ultimos4);
+    if (!quien) return pagada.banco;
+    const nombre = quien.tarjeta.nombre || quien.tarjeta.banco;
+    return quien.adicional ? nombre + ' (' + (quien.adicional.nombre || 'adicional') + ')' : nombre;
+  }
+
+  /* Las últimas compras, sean del presupuesto que sean. Cada fila dice cuándo
+     (día y hora) y con qué tarjeta; de qué presupuesto salió se ve al abrirla. */
   function ultimosGastos() {
-    const lista = gastosActivos()
+    const lista = compras()
       .slice()
       // El mismo orden que dentro del presupuesto, y desde el mismo sitio: dos
       // listas de lo mismo ordenadas distinto se leen como un fallo.
@@ -211,16 +225,13 @@
       el('h2.card-title', { text: 'Últimos gastos' }),
       el('ul.gasto-list', lista.map((g) => {
         const cat = Store.categoria(g.categoria);
-        const dentro = Store.presupuestosDe(g).map((id) => Store.presupuesto(id)).filter(Boolean);
-        const donde = dentro.length
-          ? dentro[0].nombre + (dentro.length > 1 ? ' +' + (dentro.length - 1) : '')
-          : (Store.esSoloTarjeta(g) ? 'solo tarjeta' : 'sin presupuesto');
+        const meta = [D.fechaCorta(g.fecha), g.hora, nombreDeTarjeta(g)].filter(Boolean).join(' · ');
         return el('li', [
           el('a.gasto-row', { href: '#/gasto/' + g.id }, [
             el('span.gasto-emoji', { style: { background: cat.color + '22' }, text: cat.emoji }),
             el('div.gasto-main', [
               el('span.gasto-name', { text: g.comercio || cat.nombre }),
-              el('span.gasto-meta', { text: D.fechaCorta(g.fecha) + ' · ' + donde })
+              el('span.gasto-meta', { text: meta })
             ]),
             el('div.gasto-amount', [
               el('span.gasto-v', { text: D.dinero(g.monto, g.moneda) })
