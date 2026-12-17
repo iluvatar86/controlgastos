@@ -695,6 +695,33 @@
      no dentro de la tarjeta, que se construye de nuevo en cada redibujado. */
   let borradores = {};
 
+  /* El presupuesto que se ofrece de entrada en un aviso, por este orden:
+
+     1. El que traiga el propio aviso.
+     2. El de su TARJETA, si está registrada y tiene uno (el de la adicional o,
+        si no tiene, el de la titular). Es lo que se pidió: la compra de la
+        tarjeta de la casa se propone en la casa sin tocar nada. Va por delante
+        del recordado porque es un dato de esa compra, no de la anterior.
+     3. El último que se usó, como siempre.
+
+     Es sólo lo que se ofrece: nada se apunta sin pulsar Apuntar (§7). */
+  function presupuestoPropuesto(p) {
+    return p.presupuestoId ||
+      Store.presupuestoDeTarjeta(p.banco, p.tarjeta) ||
+      Store.gmail().presupuestoPorDefecto;
+  }
+
+  /* «****1234», y si es de una tarjeta registrada, su nombre y el de la
+     adicional: «****1234 · Visa Oro (Ana)». */
+  function textoDeTarjeta(p) {
+    if (!p.tarjeta) return '';
+    const quien = Store.identificarTarjeta(p.banco, p.tarjeta);
+    if (!quien) return '****' + p.tarjeta;
+    const nombre = quien.tarjeta.nombre || 'tarjeta registrada';
+    const adicional = quien.adicional ? ' (' + (quien.adicional.nombre || 'adicional') + ')' : '';
+    return '****' + p.tarjeta + ' · ' + nombre + adicional;
+  }
+
   function borradorDe(p, presupuestos) {
     if (!borradores[p.id]) {
       borradores[p.id] = {
@@ -704,7 +731,7 @@
            además contar contra el viaje. Es lo que ya hacía el formulario de
            apuntar a mano, y no había motivo para que el correo fuera más
            pobre. */
-        presupuestos: [p.presupuestoId || Store.gmail().presupuestoPorDefecto],
+        presupuestos: [presupuestoPropuesto(p)],
         modo: 'completo',
         repartos: {},
         categoria: p.categoria || 'otros',
@@ -723,7 +750,7 @@
 
     const b = borradores[p.id];
     if (!b.tocado) {
-      b.presupuestos = [p.presupuestoId || Store.gmail().presupuestoPorDefecto];
+      b.presupuestos = [presupuestoPropuesto(p)];
     }
 
     // Alguno puede haberse archivado desde entonces. Se quitan los que ya no
@@ -947,7 +974,7 @@
         el('span.banco-chip', { text: p.banco }),
         el('span.ref', {
           text: D.fechaMedia(p.fecha) + (p.hora ? ' · ' + p.hora : '') +
-            (p.tarjeta ? ' · ****' + p.tarjeta : '')
+            (p.tarjeta ? ' · ' + textoDeTarjeta(p) : '')
         })
       ]),
 
@@ -1013,7 +1040,13 @@
         // misma bandeja, pero se perdía justo aquí, al apuntar el gasto. Es la
         // buena de verdad: la del banco, no la de cuando se revisó el correo.
         hora: p.hora || '',
-        origen: 'gmail'
+        origen: 'gmail',
+        /* Con qué se pagó, como dato aparte y no sólo en la nota: la nota se
+           puede reescribir a mano, y entonces la compra dejaría de sumarse en
+           su tarjeta sin que nada lo dijera. Se guarda el banco y los dígitos
+           del correo, no la tarjeta registrada: así una tarjeta que se dé de
+           alta más tarde también la reconoce (store.js, «tarjetas»). */
+        tarjeta: p.tarjeta ? { banco: p.banco, ultimos4: p.tarjeta } : null
       });
     } else if (!apuntarEnLaCaja(p, cambios, monto)) {
       return;

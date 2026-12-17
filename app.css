@@ -1421,3 +1421,182 @@ textarea { resize: vertical; font-size: .8125rem; line-height: 1.5; min-height: 
    respuesta de la pantalla, y no debe pesar como el total. */
 .btn-exportar { align-self: flex-start; }
 .btn-exportar[hidden] { display: none; }
+
+/* ---------- tarjetas de crédito -------------------------------------------- */
+
+.tarjeta-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+
+/* La misma forma que la tarjeta de un presupuesto, para que se lean igual. */
+.tarjeta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 14px var(--pad);
+  color: var(--ink);
+}
+.tarjeta-card:active { background: var(--surface-2); }
+
+.tarjeta-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tarjeta-nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tarjeta-head .aviso-flecha { margin-left: auto; }
+
+/* Un pago: lo que es a la izquierda, los importes a la derecha, uno debajo
+   del otro (₡ y $ por separado, como el estado de cuenta). */
+.pago-bloque {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+/* El que ya cortó y está por pagar es el número que ya no se mueve: el que
+   hay que tener a mano. Se marca en verde. */
+.pago-bloque.is-proximo { border-color: var(--accent); background: var(--accent-soft); }
+
+.pago-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pago-titulo { font-size: .875rem; font-weight: 650; }
+.pago-detalle { font-size: .75rem; color: var(--muted); }
+.pago-montos { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.pago-v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pago-nada { font-size: .8125rem; color: var(--muted); }
+
+.pago-grande { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px; }
+.pago-grande .balance-v { font-size: 2rem; }
+.balance-v.pago-cero { color: var(--muted); font-size: 1.5rem; }
+.balance .balance-l, .balance > .hint { text-align: center; }
+
+.tarjeta-aviso { padding: 0 4px; }
+
+.desglose-list, .suelta-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.desglose, .suelta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.desglose:first-child, .suelta:first-child { border-top: 0; }
+.desglose-texto, .suelta-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.desglose-texto span, .suelta-texto span { font-size: .75rem; color: var(--muted); }
+.suelta .btn { flex: none; }
+
+/* El formulario. */
+.tarjeta-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tarjeta-ejemplo { color: var(--ink); }
+
+.adicional-lista { display: flex; flex-direction: column; gap: 10px; }
+.adicional-edit {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.adicional-campos { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 84px; gap: 6px; }
+.adicional-campos .adicional-pre { grid-column: 1 / -1; font-size: .875rem; }
+
+/* Con el nombre de la fila delante, por la trampa de §9: sin él, la regla de
+   `.corte-quitar` (que va antes en la hoja pero es igual de fuerte) no aplica
+   aquí, pero cualquier otra × que se añada después podría despegarla. */
+.adicional-edit .adicional-quitar {
+  position: static;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-top: 5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.btn-anadir { align-self: flex-start; }
+
+/* ---------- más compacto (v39) ----------------------------------------------
+
+   El usuario lo veía todo demasiado grande: quería ver más de una vez en la
+   pantalla. En vez de cambiar cien reglas una a una, aquí se encoge de golpe:
+   letra base un poco menor (casi todo el texto va en rem y la sigue), menos
+   aire entre bloques y dentro de las tarjetas, y botones y campos algo más
+   bajos.
+
+   Dos límites que NO hay que cruzar al apretar más:
+   - Los campos siguen en 16 px de letra. En el iPhone, un campo con menos
+     hace que Safari amplíe la pantalla al tocarlo, y luego no vuelve sola.
+   - Botones y campos no bajan de unos 34 px de alto: menos que eso ya cuesta
+     acertar con el dedo.
+
+   Para deshacerlo basta con borrar este bloque entero. */
+
+:root {
+  --radius: 12px;
+  --radius-sm: 8px;
+  --pad: 12px;
+}
+
+html, body { font-size: 15px; line-height: 1.45; }
+
+.screen {
+  padding: calc(env(safe-area-inset-top) + 8px) var(--pad)
+           calc(env(safe-area-inset-bottom) + 76px);
+}
+.screen > div { gap: 12px; }
+
+h1 { font-size: 1.4rem; }
+.sub { margin-top: 2px; }
+
+.card { gap: 9px; }
+.empty-state { padding: 22px var(--pad); gap: 8px; }
+.hint-box { padding: 8px 11px; }
+
+.btn { min-height: 40px; padding: 0 14px; }
+.btn-small { min-height: 34px; padding: 0 11px; }
+
+input, select, textarea { font-size: 16px; min-height: 40px; padding: 8px 11px; }
+input[type="date"] { min-height: 40px; }
+.pendiente select { min-height: 40px; padding: 8px; }
+
+.seg { padding: 3px; gap: 3px; }
+.seg-btn { min-height: 34px; padding: 5px 8px; }
+
+.emoji-btn { width: 40px; height: 40px; }
+
+.tile { padding: 9px 10px; }
+.stat { padding: 8px 6px; }
+
+.pre-card, .tarjeta-card { padding: 11px var(--pad); gap: 8px; }
+.historial-link, .aviso-cierre, .compartir summary,
+.aviso-bandeja, .avanzado summary { padding: 10px var(--pad); }
+.link-guia { padding: 10px 12px; }
+
+.cycle-nav { padding: 4px; }
+.cycle-btn { width: 36px; height: 36px; }
+
+.balance-v { font-size: 1.95rem; }
+.pago-grande .balance-v { font-size: 1.7rem; }
+.balance-v.pago-cero { font-size: 1.35rem; }
+
+.day-groups { gap: 10px; }
+.gasto-row { padding: 6px 0; gap: 10px; }
+.gasto-emoji { width: 32px; height: 32px; border-radius: 9px; font-size: 1rem; }
+
+.fijo-acciones, .monto-acciones, .cat-split { gap: 10px; }
+.limites { gap: 10px; }
+
+.pago-bloque { padding: 8px 10px; }
+.desglose, .suelta { padding: 7px 0; }
+
+/* La barra de abajo, más baja. `.sticky-save` se apoya justo encima de ella:
+   si cambia su alto, hay que cambiar también ese `bottom`. */
+.nav { padding: 4px 8px calc(env(safe-area-inset-bottom) + 4px); }
+.tab { padding: 4px 4px; gap: 1px; }
+.tab svg { width: 20px; height: 20px; }
+.sticky-save { bottom: calc(env(safe-area-inset-bottom) + 60px); }

@@ -73,7 +73,8 @@
     },
     pendientes: [],             // gastos detectados en el correo, sin confirmar
     norecon: [],                // correos del banco que no se pudieron leer
-    huellas: []                 // los que ya se apuntaron o descartaron
+    huellas: [],                // los que ya se apuntaron o descartaron
+    tarjetas: []                // tarjetas de crédito: corte, pago y adicionales
   };
 
   let data = null;
@@ -1246,6 +1247,248 @@
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
   }
 
+  /* ---------- tarjetas de crédito -------------------------------------------
+
+     Una tarjeta titular con sus adicionales, su día de corte y su día de pago.
+     Sirve para dos cosas: saber de qué tarjeta es cada compra del correo, y
+     sumar lo que se va a pagar en cada fecha de pago (NOTAS §6terdecies).
+
+     **Una tarjeta se reconoce por BANCO + últimos 4 dígitos**, nunca por los
+     dígitos solos: dos bancos pueden coincidir en los cuatro. El banco es el
+     nombre que pone el lector del correo (`Bancos.NOMBRES`), que sale del
+     remitente.
+
+     Forma: `{id, banco, nombre, ultimos4, modo, diaCorte, diaPago,
+     diasDespues, presupuestoId, adicionales: [{id, nombre, ultimos4,
+     presupuestoId}]}`. `modo` es 'dias' (corte y pago en días fijos del mes)
+     o 'despues' (pago N días después del corte): cada tarjeta la suya.
+
+     Las compras NO guardan a qué tarjeta registrada pertenecen, sino el banco
+     y los dígitos que trajo el correo (`gasto.tarjeta`). La tarjeta se busca
+     al leer. Así, dar de alta una tarjeta hoy reconoce también las compras de
+     hace meses, y cambiarle los dígitos a una adicional no deja nada colgado. */
+
+  function tarjetas() { return load().tarjetas; }
+  function tarjeta(id) { return load().tarjetas.find((t) => t.id === id) || null; }
+
+  function cuatroDigitos(v) {
+    const s = String(v || '').replace(/\D/g, '');
+    return s.length === 4 ? s : '';
+  }
+
+  // Para comparar bancos: «BAC Credomatic» y «bac credomatic» son el mismo.
+  function claveDeBanco(b) {
+    return String(b || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  function entre(v, min, max, porDefecto) {
+    const n = Math.round(Number(v));
+    return isFinite(n) && n >= min && n <= max ? n : porDefecto;
+  }
+
+  function limpiarTarjeta(t, id) {
+    const presupuestoValido = (pid) => (pid && presupuesto(pid) ? pid : null);
+    return {
+      id: id || t.id || uid('tar'),
+      banco: String(t.banco || '').trim(),
+      nombre: String(t.nombre || '').trim(),
+      ultimos4: cuatroDigitos(t.ultimos4),
+      modo: t.modo === 'despues' ? 'despues' : 'dias',
+      diaCorte: entre(t.diaCorte, 1, 31, 1),
+      diaPago: entre(t.diaPago, 1, 31, 1),
+      diasDespues: entre(t.diasDespues, 1, 60, 15),
+      presupuestoId: presupuestoValido(t.presupuestoId),
+      adicionales: (t.adicionales || [])
+        .map((a) => ({
+          id: a.id || uid('adi'),
+          nombre: String(a.nombre || '').trim(),
+          ultimos4: cuatroDigitos(a.ultimos4),
+          presupuestoId: presupuestoValido(a.presupuestoId)
+        }))
+        .filter((a) => a.ultimos4)
+    };
+  }
+
+  function addTarjeta(borrador) {
+    const t = limpiarTarjeta(borrador, uid('tar'));
+    load().tarjetas.push(t);
+    save();
+    return t;
+  }
+
+  function updateTarjeta(id, borrador) {
+    const d = load();
+    const i = d.tarjetas.findIndex((t) => t.id === id);
+    if (i < 0) return null;
+    d.tarjetas[i] = limpiarTarjeta(borrador, id);
+    save();
+    return d.tarjetas[i];
+  }
+
+  // Borrar una tarjeta no toca ningún gasto: sólo deja de agruparlos.
+  function deleteTarjeta(id) {
+    const d = load();
+    d.tarjetas = d.tarjetas.filter((t) => t.id !== id);
+    save();
+  }
+
+  /* Quién tiene ya esos dígitos en ese banco, sin contar la tarjeta `excepto`
+     (la que se está editando). Para no dejar guardar dos tarjetas que se
+     reconocerían con la misma compra. */
+  function duenoDeDigitos(banco, ultimos4, excepto) {
+    const b = claveDeBanco(banco);
+    for (const t of load().tarjetas) {
+      if (t.id === excepto || claveDeBanco(t.banco) !== b) continue;
+      if (t.ultimos4 === ultimos4) return { tarjeta: t, adicional: null };
+      const a = t.adicionales.find((x) => x.ultimos4 === ultimos4);
+      if (a) return { tarjeta: t, adicional: a };
+    }
+    return null;
+  }
+
+  function identificarTarjeta(banco, ultimos4) {
+    if (!banco || !ultimos4) return null;
+    return duenoDeDigitos(banco, ultimos4, null);
+  }
+
+  /* El banco y los dígitos con que se pagó una compra.
+
+     Las nuevas los llevan en `gasto.tarjeta`. Las que se apuntaron desde el
+     correo antes de que existiera ese campo sólo los tienen en la nota, que
+     la bandeja escribía como «BAC Credomatic ****1234»: se leen de ahí. Sólo
+     en las que vienen del correo; las apuntadas a mano no cuentan (decidido así,
+     NOTAS §6terdecies). */
+  const NOTA_DE_TARJETA = /^(.+?)\s+\*{4}(\d{4})(?!\d)/;
+
+  function tarjetaDeGasto(g) {
+    if (!g || g.origen !== 'gmail') return null;
+    if (g.tarjeta && g.tarjeta.banco && cuatroDigitos(g.tarjeta.ultimos4)) {
+      return { banco: g.tarjeta.banco, ultimos4: cuatroDigitos(g.tarjeta.ultimos4) };
+    }
+    const m = String(g.nota || '').match(NOTA_DE_TARJETA);
+    return m ? { banco: m[1].trim(), ultimos4: m[2] } : null;
+  }
+
+  /* El presupuesto que la bandeja propone para una compra de esa tarjeta: el
+     de la adicional si tiene uno propio, si no el de la titular. Sólo si sigue
+     existiendo y activo; si no, nada, y la bandeja hace lo de siempre. */
+  function presupuestoDeTarjeta(banco, ultimos4) {
+    const quien = identificarTarjeta(banco, ultimos4);
+    if (!quien) return null;
+    const id = (quien.adicional && quien.adicional.presupuestoId) || quien.tarjeta.presupuestoId;
+    const pre = id ? presupuesto(id) : null;
+    return pre && estaActivo(pre) ? pre.id : null;
+  }
+
+  /* ---------- el periodo de una tarjeta: del corte anterior a este ----------
+
+     Un periodo va del día siguiente al corte anterior hasta el día de corte,
+     ese día incluido. Un día de corte que no existe en el mes (31 en febrero)
+     se recoge al último día, como los `cortes` de los presupuestos. Igual que
+     ellos, los periodos no se guardan: se calculan para la fecha que sea. */
+  function isoDe(anio, mes, dia) {
+    return anio + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+  }
+
+  function mesVecino(anio, mes, salto) {
+    const n = (anio * 12 + (mes - 1)) + salto;
+    return { anio: Math.floor(n / 12), mes: (n % 12) + 1 };
+  }
+
+  function corteDelMes(t, anio, mes) {
+    return isoDe(anio, mes, Math.min(t.diaCorte, D.ultimoDiaDelMes(anio, mes)));
+  }
+
+  /* El pago de un periodo que corta en `corte`.
+     - 'dias': el día de pago del mismo mes si va después del de corte (corte 3,
+       pago 20), y si no, el del mes siguiente (corte 18, pago 2).
+     - 'despues': N días naturales después del corte. */
+  function pagoDe(t, corte) {
+    if (t.modo === 'despues') return D.sumarDias(corte, t.diasDespues);
+    const d = D.deIso(corte);
+    const m = mesVecino(d.getFullYear(), d.getMonth() + 1, t.diaPago > t.diaCorte ? 0 : 1);
+    return isoDe(m.anio, m.mes, Math.min(t.diaPago, D.ultimoDiaDelMes(m.anio, m.mes)));
+  }
+
+  function cicloDeTarjeta(t, fechaIso) {
+    const d = D.deIso(fechaIso);
+    let m = { anio: d.getFullYear(), mes: d.getMonth() + 1 };
+    let fin = corteDelMes(t, m.anio, m.mes);
+    if (fechaIso > fin) {
+      m = mesVecino(m.anio, m.mes, 1);
+      fin = corteDelMes(t, m.anio, m.mes);
+    }
+    const antes = mesVecino(m.anio, m.mes, -1);
+    const inicio = D.sumarDias(corteDelMes(t, antes.anio, antes.mes), 1);
+    return {
+      inicio: inicio,
+      fin: fin,
+      pago: pagoDe(t, fin),
+      etiqueta: D.fechaCorta(inicio) + ' – ' + D.fechaCorta(fin)
+    };
+  }
+
+  // Sin tope en ninguna dirección, como los presupuestos (NOTAS §6bis).
+  function cicloDeTarjetaVecino(t, ciclo, direccion) {
+    return direccion < 0
+      ? cicloDeTarjeta(t, D.sumarDias(ciclo.inicio, -1))
+      : cicloDeTarjeta(t, D.sumarDias(ciclo.fin, 1));
+  }
+
+  /* Lo que se paga en un periodo, por moneda y SIN convertir: las tarjetas de
+     aquí son bimoneda y el estado de cuenta trae los dos saldos por separado
+     (decidido así, NOTAS §6terdecies). Cuenta el gasto entero —lo que se cargó a la tarjeta—,
+     esté en el presupuesto que esté.
+
+     `filas` desglosa titular y adicionales, en el orden en que se dieron de
+     alta. Una adicional sin compras sale igual, con cero: así se ve que no
+     gastó, en vez de desaparecer. */
+  function resumenDeTarjeta(t, ciclo) {
+    const filas = [{ clave: 'titular', nombre: 'Titular', ultimos4: t.ultimos4, CRC: 0, USD: 0, n: 0 }]
+      .concat(t.adicionales.map((a) => ({
+        clave: a.id, nombre: a.nombre || 'Adicional', ultimos4: a.ultimos4, CRC: 0, USD: 0, n: 0
+      })));
+    const totales = { CRC: 0, USD: 0 };
+    const lista = [];
+
+    load().gastos.forEach((g) => {
+      if (g.fecha < ciclo.inicio || g.fecha > ciclo.fin) return;
+      const pagada = tarjetaDeGasto(g);
+      if (!pagada) return;
+      const quien = identificarTarjeta(pagada.banco, pagada.ultimos4);
+      if (!quien || quien.tarjeta.id !== t.id) return;
+      const fila = filas.find((f) => f.clave === (quien.adicional ? quien.adicional.id : 'titular'));
+      const moneda = g.moneda === 'USD' ? 'USD' : 'CRC';
+      fila[moneda] += Number(g.monto) || 0;
+      fila.n += 1;
+      totales[moneda] += Number(g.monto) || 0;
+      lista.push(g);
+    });
+
+    ['CRC', 'USD'].forEach((m) => {
+      totales[m] = D.redondear(totales[m], m);
+      filas.forEach((f) => { f[m] = D.redondear(f[m], m); });
+    });
+
+    return { totales: totales, filas: filas, gastos: lista.sort(porFechaYHora), n: lista.length };
+  }
+
+  /* Compras del correo cuyo banco y dígitos no son de ninguna tarjeta
+     registrada, agrupadas, para poder darlas de alta. La más reciente
+     primero: suele ser la que uno sigue usando. */
+  function tarjetasSinRegistrar() {
+    const grupos = {};
+    load().gastos.forEach((g) => {
+      const pagada = tarjetaDeGasto(g);
+      if (!pagada || identificarTarjeta(pagada.banco, pagada.ultimos4)) return;
+      const clave = claveDeBanco(pagada.banco) + '|' + pagada.ultimos4;
+      const gr = grupos[clave] || (grupos[clave] = { banco: pagada.banco, ultimos4: pagada.ultimos4, n: 0, ultima: '' });
+      gr.n += 1;
+      if (g.fecha > gr.ultima) gr.ultima = g.fecha;
+    });
+    return Object.keys(grupos).map((k) => grupos[k]).sort((a, b) => (a.ultima < b.ultima ? 1 : -1));
+  }
+
   /* ---------- copia de seguridad -------------------------------------------- */
 
   function exportAll() { return JSON.stringify(load(), null, 2); }
@@ -1300,6 +1543,9 @@
     noReconocidos, addNoReconocido, cerrarNoReconocido,
     resumen, porCategoria, porDia,
     limitesDe, limiteDe, avisoDeLimites, setLimite, estadoDeTope, AVISO,
+    tarjetas, tarjeta, addTarjeta, updateTarjeta, deleteTarjeta, duenoDeDigitos,
+    identificarTarjeta, tarjetaDeGasto, presupuestoDeTarjeta, claveDeBanco,
+    cicloDeTarjeta, cicloDeTarjetaVecino, resumenDeTarjeta, tarjetasSinRegistrar,
     exportAll, importAll, clearAll, stats,
     COLORES_PRESUPUESTO
   };

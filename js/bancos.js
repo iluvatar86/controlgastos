@@ -248,6 +248,12 @@
     { dominio: 'davivienda', leer: leerDavivienda }
   ];
 
+  /* Los nombres de banco tal y como los escribe cada lector en `banco`. Las
+     tarjetas de crédito se registran con uno de estos, y es lo que casa una
+     compra con su tarjeta: si un lector cambia su nombre, hay que cambiarlo
+     aquí también, o sus tarjetas dejan de reconocer las compras nuevas. */
+  const NOMBRES = ['BAC Credomatic', 'Davivienda', 'Promerica'];
+
   /* ---------- adivinar la categoría ----------------------------------------- */
 
   /* Nombres de comercio tal y como los escribe la tarjeta, en mayúsculas y sin
@@ -378,7 +384,7 @@
   }
 
   global.Bancos = {
-    REMITENTES, leer, huellaDe, categoriaSugerida,
+    REMITENTES, NOMBRES, leer, huellaDe, categoriaSugerida,
     htmlATexto, leerMonto, leerFecha, leerHora, leerTarjeta, valorDe
   };
 

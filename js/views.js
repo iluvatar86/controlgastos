@@ -2049,10 +2049,14 @@
     const pre = elegidos[0] || lista[0];
     const destino = pre.id;
     /* Adónde se vuelve al guardar, cancelar o borrar. Lo normal es la ficha
-       del presupuesto; si el gasto se abrió desde la búsqueda, a la búsqueda,
-       que es donde se estaba mirando. */
-    const desdeBusqueda = editando && opciones.vuelta === 'buscar';
-    const salida = desdeBusqueda ? '#/buscar'
+       del presupuesto; si el gasto se abrió desde la búsqueda o desde una
+       tarjeta de crédito, a esa pantalla, que es donde se estaba mirando.
+       `vuelta` es el resto de la dirección: `buscar` o `tarjeta/<id>`. Sólo se
+       aceptan las de `VUELTAS`, para no mandar a ninguna parte rara. */
+    const VUELTAS = { buscar: 'Búsqueda', tarjeta: 'Tarjeta' };
+    const tipoVuelta = editando && opciones.vuelta ? String(opciones.vuelta).split('/')[0] : '';
+    const desdeOtra = VUELTAS[tipoVuelta] ? tipoVuelta : '';
+    const salida = desdeOtra ? '#/' + opciones.vuelta
       : (editando ? '#/presupuesto/' + destino : '#/resumen');
     const refrescar = () => App.render();
 
@@ -2186,7 +2190,7 @@
     }
 
     const vista = el('div', [
-      volver(salida, desdeBusqueda ? 'Búsqueda' : null),
+      volver(salida, desdeOtra ? VUELTAS[desdeOtra] : null),
       header(editando ? 'Editar gasto' : 'Apuntar un gasto'),
 
       el('section.card', [
@@ -2329,7 +2333,7 @@
           }),
           el('button.btn.btn-primary', {
             type: 'button', text: 'Guardar',
-            onclick: () => guardarGasto(id, desdeBusqueda ? salida : null)
+            onclick: () => guardarGasto(id, desdeOtra ? salida : null)
           })
         ])
       ]),
