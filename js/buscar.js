@@ -139,6 +139,25 @@
     const nota = el('p.hint');
     const cajaLista = el('div');
 
+    /* Lo que se está enseñando ahora mismo, tal cual, para exportarlo. Lo
+       rellena `pintar`, así que el CSV es siempre lo que hay en pantalla: con
+       los filtros puestos, o todo si no hay ninguno. */
+    let enPantalla = null;
+
+    /* El botón dice cuántos gastos se van a llevar: así no hay que adivinar si
+       exporta lo filtrado o todo. */
+    const exportar = el('button.btn.btn-small.btn-exportar', {
+      type: 'button',
+      onclick: () => {
+        if (!enPantalla || !enPantalla.vistos.length) return;
+        descargarCSV(enPantalla);
+        // En el móvil, Chrome ya avisa abajo de la descarga; esto confirma
+        // que el toque llegó, sin tapar nada.
+        exportar.textContent = '✓ Descargado';
+        setTimeout(() => { if (enPantalla) exportar.textContent = textoDeExportar(enPantalla.vistos.length); }, 2000);
+      }
+    });
+
     function pintar() {
       botones.forEach((b, i) => b.classList.toggle('is-active', RANGOS[i] === estado.dias));
       // Con uno elegido, el menú se marca igual que los botones: se ve desde
@@ -207,6 +226,10 @@
       cajaLista.appendChild(vistos.length
         ? lista(vistos, base, preId, !!escrito)
         : el('p.muted', { text: nada }));
+
+      enPantalla = { vistos: vistos, pre: pre, base: base, dias: estado.dias, escrito: escrito, excluyendo: excluyendo };
+      exportar.hidden = !vistos.length;
+      exportar.textContent = textoDeExportar(vistos.length);
     }
 
     const vista = el('div', [
@@ -219,7 +242,8 @@
         buscador,
         el('div.seg', botones),
         resumen,
-        nota
+        nota,
+        exportar
       ]),
 
       el('section.card', [cajaLista])
@@ -303,6 +327,98 @@
         ])
       ])
     ]);
+  }
+
+  /* ---------- exportar a CSV -----------------------------------------------
+
+     Se exporta exactamente lo que se ve: el mismo presupuesto, rango, texto y
+     modo. Cada fila es un gasto, en el mismo orden que la lista.
+
+     Pensado para abrirlo con Excel en español sin tocar nada:
+
+     - Separador `;` y decimales con coma (`1234,50`). Es lo que espera un Excel
+       en español; con comas, todo saldría metido en la primera columna.
+     - Los números van sin separador de miles, para que Excel los lea como
+       números y se puedan sumar.
+     - Lleva la marca BOM delante, o Excel lee las tildes y la ₡ como basura.
+     - Las fechas en `aaaa-mm-dd`, que Excel reconoce y ordena bien.
+
+     La última columna, «Importe en CRC», es lo que se ha sumado arriba: su
+     suma da el total de la pantalla. Con un presupuesto elegido, «Importe» es
+     la parte de ese presupuesto y se añade «Pagado en total», para que un
+     gasto repartido no parezca mal copiado.
+
+     No se añade una fila de total al final: estorba al ordenar, filtrar o
+     hacer una tabla dinámica, y sumar una columna en Excel es un toque. */
+  function textoDeExportar(n) {
+    return '⬇ Exportar ' + (n === 1 ? 'este gasto' : 'estos ' + n + ' gastos') + ' a CSV';
+  }
+
+  function aCSV(datos) {
+    const preId = datos.pre ? datos.pre.id : '';
+    const base = datos.base;
+
+    /* Un texto que empiece por = + - @ Excel lo intenta ejecutar como una
+       fórmula. Los comercios llegan de los correos del banco, así que se
+       neutralizan con un apóstrofo delante, que Excel no enseña. */
+    const texto = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const numero = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
+
+    const cabecera = ['Fecha', 'Hora', 'Comercio', 'Categoría', 'Nota', 'Presupuestos', 'Importe', 'Moneda']
+      .concat(preId ? ['Pagado en total'] : [])
+      .concat(['Tipo de cambio', 'Importe en ' + base]);
+
+    const filas = datos.vistos.map((g) => {
+      const nombres = Store.presupuestosDe(g).map((id) => Store.presupuesto(id))
+        .filter(Boolean).map((p) => p.nombre).join(' + ');
+      const cuenta = preId ? Store.montoAsignadoEn(g, preId, g.moneda) : g.monto;
+      return [
+        g.fecha,
+        g.hora || '',
+        texto(g.comercio),
+        texto(Store.categoria(g.categoria).nombre),
+        texto(g.nota),
+        texto(nombres),
+        numero(cuenta),
+        g.moneda
+      ]
+        .concat(preId ? [numero(g.monto)] : [])
+        .concat([
+          // El tipo de cambio sólo dice algo cuando hubo que convertir.
+          g.moneda !== base ? numero(g.tipoCambio) : '',
+          numero(importeDe(g, preId, base))
+        ]).join(';');
+    });
+
+    return '﻿' + [cabecera.map(texto).join(';')].concat(filas).join('\r\n') + '\r\n';
+  }
+
+  /* El nombre del archivo dice qué hay dentro, para que una semana después se
+     sepa sin abrirlo: gastos_quincena_30-dias_sin-amazon_2026-12-17.csv */
+  function nombreDelArchivo(datos) {
+    const limpio = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+    const partes = ['gastos', datos.pre ? (limpio(datos.pre.nombre) || 'presupuesto') : 'todos', datos.dias + '-dias'];
+    if (datos.escrito) partes.push((datos.excluyendo ? 'sin-' : '') + (limpio(datos.escrito) || 'busqueda'));
+    partes.push(D.hoy());
+    return partes.join('_') + '.csv';
+  }
+
+  // El mismo camino que «Descargar copia» en Ajustes, que ya funciona en el móvil.
+  function descargarCSV(datos) {
+    const blob = new Blob([aCSV(datos)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreDelArchivo(datos);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   global.Buscar = { view };

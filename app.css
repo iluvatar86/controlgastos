@@ -1414,3 +1414,10 @@ textarea { resize: vertical; font-size: .8125rem; line-height: 1.5; min-height: 
    otro campo. */
 .busca-pre { font-size: .9375rem; }
 .busca-pre.is-elegido { border-color: var(--accent); }
+
+/* ---------- buscar: exportar a CSV ---------------------------------------- */
+
+/* A la izquierda y de su tamaño: es una acción sobre lo que hay encima, no la
+   respuesta de la pantalla, y no debe pesar como el total. */
+.btn-exportar { align-self: flex-start; }
+.btn-exportar[hidden] { display: none; }
